@@ -1,3 +1,4 @@
+// AI-ASSESS R1 c8a281d deep-read AC 2026-09-13 (baseline, not approval)
 /**
  * Utility functions for managing feature selection in QuerySimple widget.
  * Consolidates repeated selection logic to follow DRY principles.

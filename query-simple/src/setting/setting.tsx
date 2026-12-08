@@ -41,6 +41,7 @@ import { getOutputJsonOriginDs } from './setting-utils'
 import { QueryItemList } from './query-item-list'
 import { Arrangement } from './arrangement'
 import { RebindTool } from './rebind-tool'
+import { TextCaseCheckAll } from './text-case-check-all'
 import { DsConflictGuard } from './ds-conflict-guard'
 
 export interface State {
@@ -336,6 +337,14 @@ export default class Setting extends React.PureComponent<AllWidgetSettingProps<I
           onQueryItemChanged={this.updateQueryItem}
           onOrderChanged={this.reOrderQueryItems}
         />
+        {/* r028.171: how many queries have no saved text case mode, and Check all queries */}
+        {this.props.config.queryItems.length > 0 && (
+          <TextCaseCheckAll
+            widgetId={this.props.id}
+            queryItems={this.props.config.queryItems}
+            updateConfigForOptions={this.updateConfigForOptions}
+          />
+        )}
         {this.props.config.queryItems.length > 0 && (
           <RebindTool
             widgetId={this.props.id}

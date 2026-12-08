@@ -19,7 +19,7 @@ import { type SelectionType } from '../config'
 import { removeRecordsFromOriginSelections } from './results-management-utils'
 import { removeHighlightGraphics, getGraphicsCountFromLayer, forEachGraphicInLayer } from './graphics-layer-utils'
 import { removeRecordIdFromHashParams, removeRecordIdFromDataS } from './hash-utils'
-import { createQuerySimpleDebugLogger } from 'widgets/shared-code/mapsimple-common'
+import { createQuerySimpleDebugLogger, widgetConfigManager } from 'widgets/shared-code/mapsimple-common'
 import type GraphicsLayer from '@arcgis/core/layers/GraphicsLayer'
 import type MapView from '@arcgis/core/views/MapView'
 import type SceneView from '@arcgis/core/views/SceneView'
@@ -108,7 +108,12 @@ export function executeRemoveRecord (ctx: RemoveRecordContext, data: FeatureData
   })
 
   // Surgically remove this record's ID from hash parameters (r018.84)
-  removeRecordIdFromHashParams(dataId)
+  // r028.169: the parameters checked are this widget's configured shortIds (matched
+  // ignoring case), not a fixed list of names.
+  const configuredShortIds = widgetConfigManager.getQueryItems(widgetId)
+    .map(item => item?.shortId)
+    .filter(sid => typeof sid === 'string' && sid.trim() !== '')
+  removeRecordIdFromHashParams(dataId, configuredShortIds)
   removeRecordIdFromDataS(dataId, widgetId)
 
   // FIX (r018.96): Removed manual removal tracking - no longer needed

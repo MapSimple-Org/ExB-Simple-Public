@@ -253,6 +253,15 @@ export function useSuggest (options: UseSuggestOptions): UseSuggestReturn {
         inputRef.current = target
       }
 
+      // r028.173 (BUG-SUGGEST-POSITION-001): suggest serves the first free-form clause only
+      // (see detectFreeFormInput). Typing in any other text box of the same filter used to
+      // open the list under the first box, with the first clause's field, and a pick was
+      // written into the first box. Ignore input that is not from the suggest target.
+      if (target !== inputRef.current) {
+        debugLogger.log('SUGGEST', { event: 'input-ignored-not-target', configId })
+        return
+      }
+
       const typedValue = target.value
 
       if (typedValue.length < config.minChars) {

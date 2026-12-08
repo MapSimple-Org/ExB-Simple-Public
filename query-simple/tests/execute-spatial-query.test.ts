@@ -309,7 +309,7 @@ describe('execute-spatial-query unit tests', () => {
 
       // JSAPI 5.0 removed Graphic.sourceLayer and FeatureLayer.associatedLayer.
       // Each graphic should have .layer stamped to the featureLayer it came from
-      // so popup-render-pool and feature-info can resolve it downstream.
+      // so feature-info and result-feature-layer-popup can resolve it downstream.
       expect(graphic1.layer).toBe(mockDS.layer)
       expect(graphic2.layer).toBe(mockDS.layer)
     })

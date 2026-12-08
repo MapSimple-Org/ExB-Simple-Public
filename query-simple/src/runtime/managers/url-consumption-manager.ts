@@ -1,7 +1,6 @@
 import { type AllWidgetProps } from 'jimu-core'
 import { type IMConfig, SelectionType } from '../../config'
-import { removeHashParam } from '../hash-utils'
-import { createQuerySimpleDebugLogger } from 'widgets/shared-code/mapsimple-common'
+import { createQuerySimpleDebugLogger, findShortIdParamKeys } from 'widgets/shared-code/mapsimple-common'
 
 const debugLogger = createQuerySimpleDebugLogger()
 
@@ -76,15 +75,23 @@ export class UrlConsumptionManager {
     const hashParams = new URLSearchParams(hash)
     const queryParams = new URLSearchParams(query)
 
+    // foundShortId is always the CONFIGURED spelling, so everything downstream (query
+    // selection, the dedupe key below, the executed event to HelperSimple) is unaffected by
+    // how the URL spelled the key. foundUrlKey is the key as written in the URL.
     let foundShortId: string | null = null
+    let foundUrlKey: string | null = null
     let foundValue: string | null = null
     let foundIn: 'hash' | 'query' | null = null
 
     // PRIORITY 1: Hash fragments (always win)
+    // r028.169: keys match ignoring case. When several keys match one shortId
+    // (#pin=1&PIN=2), the first in URL order supplies the value.
     for (const sid of shortIds) {
-      if (hashParams.has(sid)) {
+      const urlKeys = findShortIdParamKeys(hashParams, sid)
+      if (urlKeys.length > 0) {
         foundShortId = sid
-        foundValue = hashParams.get(sid)
+        foundUrlKey = urlKeys[0]
+        foundValue = hashParams.get(urlKeys[0])
         foundIn = 'hash'
         break
       }
@@ -93,9 +100,11 @@ export class UrlConsumptionManager {
     // PRIORITY 2: Query string (if no hash match)
     if (!foundShortId) {
       for (const sid of shortIds) {
-        if (queryParams.has(sid)) {
+        const urlKeys = findShortIdParamKeys(queryParams, sid)
+        if (urlKeys.length > 0) {
           foundShortId = sid
-          foundValue = queryParams.get(sid)
+          foundUrlKey = urlKeys[0]
+          foundValue = queryParams.get(urlKeys[0])
           foundIn = 'query'
           break
         }
@@ -126,6 +135,7 @@ export class UrlConsumptionManager {
         event: 'url-param-detected',
         widgetId: id,
         shortId: foundShortId,
+        urlKey: foundUrlKey,
         value: foundValue,
         foundIn,
         timestamp: Date.now()
@@ -156,18 +166,8 @@ export class UrlConsumptionManager {
     this.isProcessing = false
   }
 
-  /**
-   * Removes a hash parameter from the URL.
-   * Used when switching to accumulation modes to consume the deep link.
-   */
-  removeHashParameter(shortId: string, widgetId: string): void {
-    if (!shortId) return
-
-    if (removeHashParam(shortId)) {
-      // Reset tracking so it can be processed again if needed
-      this.lastProcessedHash = ''
-    }
-  }
+  // r028.169: removeHashParameter() removed. It had no caller; the live consume path is
+  // widget.tsx removeHashParameter -> hash-utils removeShortIdHashParam.
 
   // r024.112: setup() and cleanup() removed — both were no-ops (dead since r018.8).
   // QuerySimple only processes hash when HelperSimple explicitly opens the widget.

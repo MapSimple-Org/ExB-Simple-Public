@@ -4,8 +4,7 @@
   "arrangeType": "BLOCK",
   "arrangeWrap": false,
   "resultListDirection": "Vertical",
-  "resultPagingStyle": "MultiPage",
-  "defaultPageSize": 20
+  "resultPagingStyle": "MultiPage"
 }
 
 

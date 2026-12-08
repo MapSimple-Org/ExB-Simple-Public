@@ -7,10 +7,15 @@ Describes the token substitution pipeline that transforms Markdown templates wit
 pipe filter system (math, formatting, date, autolink, externalLink) and the
 Markdown-to-HTML converter.
 
+Line references below predate the current file sizes (shared token-renderer.ts is 452 lines, shared
+markdown-template-utils.ts 449, feed-card.tsx 547 at c8a281d) and are not renumbered here; where a
+behavior was corrected, the current anchor sits next to the old one, and the corrections section at
+the end lists them all.
+
 **Key files:**
 - `feed-simple/src/utils/token-renderer.ts` -- Thin re-export wrapper (r004.001: engine extracted to shared-code)
 - `feed-simple/src/utils/markdown-template-utils.ts` -- Thin wrapper: re-exports `convertTemplateToHtml` from shared-code; keeps FS-specific `renderPreview()` and `extractFieldTokens()` locally (r004.001)
-- `shared-code/mapsimple-common/token-renderer.ts` -- Shared `substituteTokens` engine + 16 pipe filters (~364 lines)
+- `shared-code/mapsimple-common/token-renderer.ts` -- Shared `substituteTokens` engine + 14 pipe filter forms: 9 named filters (`case` labels at :245-262), 4 math operators (:105), and the quoted date form (:211) (~364 lines when written, 452 at c8a281d)
 - `shared-code/mapsimple-common/markdown-template-utils.ts` -- Shared Markdown-to-HTML converter with table support (~424 lines)
 - `feed-simple/src/runtime/feed-card.tsx` -- FeedCard component that invokes the pipeline (~330 lines)
 
@@ -32,15 +37,23 @@ Markdown-to-HTML converter.
       |   |        |                                  |     → shared-code markdown-template-utils.ts:98
       |   |        |                                  |
       |   |        v                                  |
-      |   |   dangerouslySetInnerHTML={{ __html }}    |  <- feed-card.tsx:69
+      |   |   dangerouslySetInnerHTML={{ __html }}    |  <- feed-card.tsx:69 (now :214)
+      |   |                                           |
+      |   |   Runs a second time for cardTemplateMobile|  <- feed-card.tsx:192, :231
+      |   |   when it is set and differs from          |
+      |   |   cardTemplate; the two divs toggle on a    |  <- feed-card.tsx:420-438
+      |   |   media query                               |
       |   |                                           |
       |   +-- NO  ────────────────────────────────────┐
       |       Render raw fields:                      |
-      |       Object.entries(item).map(...)           |  <- feed-card.tsx:76-83
+      |       Object.entries(item).map(...)           |  <- feed-card.tsx:76-83 (now :217-226)
       |       key: value for each field               |
+      |       (JSX text nodes, not the HTML pipeline) |
       |
-      +-- Status-driven background color     :41-48
-      |   statusColorMap[item[statusField]]
+      +-- Status-driven background color     :41-48 (now :200-205)
+      |   resolveCardColor(item, { statusField, colorMode,
+      |     statusColorMap, rangeColorBreaks })
+      |   from utils/color-resolver.ts (import :8)
       |
       +-- Highlight animation overlay        :126-135
       |   (yellow flash, fades out)
@@ -81,8 +94,12 @@ Captures everything between `{{` and `}}`. The inner content is then split by
           |   e.g., 'field | "MMM D" | round:1'
           |   → ['field', '"MMM D"', 'round:1']
           |
-          +-- key = segments[0].trim()        :94
-          +-- value = item[key] ?? ''         :96
+          +-- key = segments[0].trim()        :94 (now :154)
+          +-- rawValue = item[key]            :155
+          +-- value = rawValue != null        :156
+          |     ? escapeHtml(String(rawValue)) : ''
+          |   (escapes & < > " ' per the map at :60-66;
+          |    every filter below receives the escaped value)
           |
           +-- No filters? (segments.length===1) :99
           |   → return value (plain substitution)
@@ -103,11 +120,12 @@ Captures everything between `{{` and `}}`. The inner content is then split by
       +-- Math operator? (/N, *N, +N, -N)    :157
       |   → applyMathOp(value, op, operand)
       |
-      +-- Parameterized? (name:arg)           :163
-      |   → applyNamedFilter(value, name, arg)
+      +-- Parameterized? (name:arg)           :163 (now :223-228)
+      |   → applyNamedFilter(value, name, arg, item, ctx)
       |
-      +-- Simple named filter                 :171
-          → applyNamedFilter(value, name, undefined)
+      +-- Simple named filter                 :171 (now :231)
+          → applyNamedFilter(value, name, undefined, item, ctx)
+          (unknown names return value unchanged, :263-265)
 ```
 
 ### Named Filters (r002.023)
@@ -132,6 +150,10 @@ Captures everything between `{{` and `}}`. The inner content is then split by
 | Multiply | `{{field \| *0.001}}` | 2400 → 2.4 |
 | Add | `{{field \| +10}}` | 5 → 15 |
 | Subtract | `{{field \| -5}}` | 15 → 10 |
+
+`applyMathOp` (:275-286) returns the input unchanged when it is not numeric (:277) or when the
+divisor is 0 (:280). `applyRound` (:292-298) returns the input unchanged for a non-numeric value
+(:294) or a negative or NaN decimals argument (:296).
 
 ### Chaining Example
 
@@ -205,9 +227,13 @@ Syntax: `{{fieldName | autolink}}`
       +-- Regex: match URLs                 :322-323
       |   Pattern: (?:https?://|www.)[^\s<>"']+
       |
-      +-- For each URL match:               :324-327
-          www. prefix? → prepend https://
-          Wrap in <a href="..." target="_blank" rel="noopener">
+      +-- For each URL match:               :324-327 (now :384-387)
+          www. prefix? → prepend https://            :385
+          Wrap in <a href="..." target="_blank" rel="noopener">   :386
+          The input is the already-escaped value from
+          substituteTokens (:156). The https:// prefix is the only
+          transformation between the regex match and the href
+          attribute; the matched text is also the link label.
 ```
 
 ### External Link Filter
@@ -215,17 +241,31 @@ Syntax: `{{fieldName | autolink}}`
 Syntax: `{{fieldName | externalLink}}`
 
 ```
- applyExternalLinkFilter(value, item, template) <- shared-code token-renderer.ts:355
+ applyExternalLinkFilter(_value, item, externalLinkTemplate) <- shared-code token-renderer.ts:355 (now :424-432)
       |
-      +-- Guard: no externalLinkTemplate     :360-361
+      +-- Guard: no externalLinkTemplate     :360-361 (now :407)
       |   → resolveExternalLinkUrl() returns undefined
       |
-      +-- Substitute tokens in URL template  (resolveExternalLinkUrl :336-348)
-      |   template.replace(/\{\{...\}\}/g, ...)
-      |   (plain substitution only, no nested filters)
+      +-- Substitute tokens in URL template  (resolveExternalLinkUrl :336-348, now :403-417)
+      |   template.replace(RE_EXTERNAL_LINK_TOKEN, ...)     :408-414
+      |   token chars [\w.@[\]] (:109); each token becomes
+      |   String(item[name.trim()]) or '' (:411-412)
+      |   (plain substitution only, no nested filters, and no
+      |    escapeHtml on these values; the header comment at
+      |    :399-401 states encodeURIComponent is intentionally
+      |    not applied)
       |
-      +-- Return <a> tag                     :362
+      +-- isDangerousUrl(resolved)?          :415
+      |   → return undefined
+      |   (regex ^(javascript|data|vbscript): at :87, tested after
+      |    whitespace removal and lowercasing, :90)
+      |
+      +-- url undefined? → return _value     :430
+      |   (the escaped field value passes through unchanged)
+      |
+      +-- Return <a> tag                     :362 (now :431)
           <a href="{url}" target="_blank" rel="noopener">View ↗</a>
+          (url interpolated as resolved)
 ```
 
 ---
@@ -252,12 +292,17 @@ All line references below are in `shared-code/mapsimple-common/markdown-template
 | `*italic*` or `_italic_` | `<em>` | :277-278 |
 | `- item` or `* item` | `<ul><li>` | :203-211 |
 | `---` | `<hr/>` | :169-173 |
-| `[text](url)` | `<a>` (new tab) | :256-259 |
-| `![alt](url)` | `<img>` (responsive) | :250-253 |
+| `[text](url)` | `<a>` (new tab); when `isDangerousUrl(url)` matches, the label text is emitted instead (now :281-284; checker :49-53) | :256-259 |
+| `![alt](url)` | `<img>` (responsive); when `isDangerousUrl(url)` matches, the alt text is emitted instead (now :274-277) | :250-253 |
 | `\| H \| H \|` | `<table>` with alignment | :158-163 (r026.014/r004.002) |
 | Blank line | New `<p>` | :136-143 |
 | Single newline | `<br/>` | :113-116 |
 | Leading spaces | `padding-left` indent | :220-229 |
+
+The markdown `isDangerousUrl` copy (:49-53) runs only on `[text](url)` and `![alt](url)` syntax.
+Anchors already produced by the `autolink` and `externalLink` filters arrive here as literal
+`<a ...>` markup; their `href` values are stashed at :291-295 before the bold and italic passes
+and restored at :306, and do not pass through the markdown link regex.
 
 ### Table Support (r026.014 / r004.002)
 
@@ -270,7 +315,8 @@ Pipe-delimited Markdown tables are parsed into styled `<table>` HTML.
       |   Configured via <!-- table:STYLE --> comment   :147-155
       |   Optional custom stripe color: <!-- table:striped:#aabbcc -->
       |
-      +-- Custom stripe color logic (r005.004):         :322-328
+      +-- Custom stripe color logic (r005.004):         :322-328 (now :347-353)
+      |   applied only when styleName === 'striped' (:347)
       |   customStripeColor sets evenRowBg (dark row)
       |   lightenHex(customStripeColor, 20) sets oddRowBg (light row)
       |
@@ -342,7 +388,8 @@ Processing order matters to avoid consuming partial matches:
 
 `renderPreview()` (feed-simple markdown-template-utils.ts:26-42) is an FS-specific
 function that stays in the local file. It renders the template in the settings panel
-with styled token badges instead of substituted values:
+with styled token badges instead of substituted values. Its output feeds
+`dangerouslySetInnerHTML` in the settings panel (`feed-simple/src/setting/setting.tsx:1005`):
 
 ```
  renderPreview(markdown)                     <- feed-simple markdown-template-utils.ts:26
@@ -371,7 +418,12 @@ interface FilterContext {
 }
 ```
 
-Built in widget.tsx render() at line 679-682:
+Built in widget.tsx render() at line 679-682 (now :1340-1343), and a second time in
+`initFeedLayer()` (widget.tsx:539-542) where it is passed to `buildPopupTemplate()` (:544-546).
+The feed layer popups run the same substitute-then-convert pipeline in
+`feed-simple/src/utils/feed-layer-manager.ts` (:229-230 desktop, :242-243 mobile) with the
+output assigned through `div.innerHTML +=` (:248, :254); the popup title uses `substituteTokens`
+alone (:191).
 ```
 const filterCtx: FilterContext = {
   externalLinkTemplate: config.externalLinkTemplate,
@@ -381,4 +433,22 @@ const filterCtx: FilterContext = {
 
 ---
 
-*Last updated: r005.004 (2026-04-06)*
+*Last updated: r005.004 (2026-04-06); drift corrections 2026-09-12 (review), no code change*
+
+## Corrections applied 2026-09-12 (flow drift verification)
+
+All anchors are `path:line` at c8a281d; the working tree was diffed against c8a281d and c9ab15d with `git diff --stat c8a281d HEAD -- widgets/feed-simple widgets/shared-code docs/feed-simple` and `git diff --stat c9ab15d c8a281d -- widgets/feed-simple docs/feed-simple`, both empty. Source: `.review/2026-09-12/flow-drift/FS-FLOW-03.md`, section 1 rows and section 2 items as cited. TR = `widgets/shared-code/mapsimple-common/token-renderer.ts`, MD = `widgets/shared-code/mapsimple-common/markdown-template-utils.ts`.
+
+- Filter count (row L13): the doc said 16 pipe filters. Counted by form: 9 `case` labels in `applyNamedFilter` (TR:245-262), 4 operators in `RE_MATH_FILTER` (TR:105), and the quoted date form routed at TR:211, total 14.
+- Card background (row L42-43): the doc said `statusColorMap[item[statusField]]`. The color comes from `resolveCardColor(item, { statusField, colorMode, statusColorMap, rangeColorBreaks })` at `widgets/feed-simple/src/runtime/feed-card.tsx:200-205`, imported from `widgets/feed-simple/src/utils/color-resolver.ts` (feed-card.tsx:8; function at color-resolver.ts:29).
+- Mobile template and raw fields (section 2 items 9, 10): `renderTemplateContent` runs again for `cardTemplateMobile` when set and different (feed-card.tsx:192, :231) with the two divs toggled by a media query (:420-438); the raw-fields fallback renders JSX text nodes (:217-226).
+- Value escaping (row L85; section 2 item 4): the doc said `value = item[key] ?? ''`. The code sets `value = rawValue != null ? escapeHtml(String(rawValue)) : ''` (TR:155-156), `escapeHtml` at TR:69-71 over the map at TR:60-66, before any filter runs.
+- Filter router signature (rows L106-107, L109-110; section 2 item 6): `applyNamedFilter` receives `(value, name, arg, item, ctx)` (TR:227, :231, declaration :237-243); unknown names return the value unchanged (TR:263-265).
+- Math and round edge returns (row L129-134 note; section 2 item 7): `applyMathOp` returns the input for a non-numeric value (TR:277) and a zero divisor (TR:280); `applyRound` returns the input for a non-numeric value (TR:294) or a negative or NaN decimals argument (TR:296).
+- Autolink (section 2 item 1): the input is the escaped value from TR:156; the match becomes the `href` with `https://` prefixed for `www.` (TR:385) and is interpolated into the anchor at TR:386. Evidence for "the prefix is the only transformation": `grep -n "isDangerousUrl(\|encodeURI\|escapeHtml(" widgets/shared-code/mapsimple-common/token-renderer.ts` printed :46 (comment), :80 (comment), :156, :399 (comment), :415, :449; none fall inside `applyAutolinkFilter` (TR:379-389).
+- External link (rows L218, L220-221, L223-225; section 2 items 2, 5): the filter signature is `(_value, item, externalLinkTemplate)` (TR:424-428). `resolveExternalLinkUrl` substitutes `String(item[name.trim()])` with no `escapeHtml` (TR:411-412), then returns `undefined` when `isDangerousUrl(resolved)` (TR:415; regex TR:87, normalization TR:90). The filter returns `_value` when the URL is undefined (TR:430) and otherwise interpolates the resolved URL into the anchor (TR:431). The header comment at TR:399-401 states `encodeURIComponent` is intentionally not applied.
+- Markdown link and image branches (section 2 item 3): `[text](url)` emits the label and `![alt](url)` emits the alt text when the markdown `isDangerousUrl` copy (MD:49-53) matches (MD:281-284, :274-277). Anchors from `autolink` and `externalLink` reach `applyInlineFormatting` as literal markup; their `href` values are stashed at MD:291-295 and restored at MD:306.
+- Stripe color gate (row L273-275): the custom stripe override applies only when `styleName === 'striped'` (MD:347-353).
+- Settings preview sink (section 2 item 12): `renderPreview` output feeds `dangerouslySetInnerHTML` at `widgets/feed-simple/src/setting/setting.tsx:1005`.
+- FilterContext second site and popup consumer (row L374-379; section 2 items 8, 11): `filterCtx` is also built in `initFeedLayer` (`widgets/feed-simple/src/runtime/widget.tsx:539-542`) and passed to `buildPopupTemplate` (:544-546); popups run `substituteTokens` then `convertTemplateToHtml` in `widgets/feed-simple/src/utils/feed-layer-manager.ts:229-230` and :242-243, assigned via `div.innerHTML +=` at :248 and :254; the popup title uses `substituteTokens` alone (:191).
+- Not changed: the 54 rows the report marked as line-number-only drift keep their original numbers per the note under Overview. `substituteLegacyTokens` (section 2 item 4, TR:443-451) and `extractFieldTokens` (item 13) have no traced FS caller in the report and were not added to the flow.

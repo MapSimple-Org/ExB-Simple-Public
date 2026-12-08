@@ -8,6 +8,8 @@ global.ResizeObserver = class ResizeObserver {
 // Mock shared-code/mapsimple-common
 const mockDebugLogger = { log: jest.fn() }
 jest.mock('widgets/shared-code/mapsimple-common', () => ({
+  // r028.169: the real shortId matchers (source code under test calls them through the barrel)
+  ...jest.requireActual('widgets/shared-code/mapsimple-common/short-id-utils'),
   createHelperSimpleDebugLogger: () => mockDebugLogger
 }))
 

@@ -46,6 +46,7 @@ import {
   buildIdentityFieldMap,
   type AnalysisResult
 } from './rebind-utils'
+import { logTextCaseModeSet } from './query-item-builders'
 import defaultMessages from './translations/default'
 
 const debugLogger = createQuerySimpleDebugLogger()
@@ -239,6 +240,11 @@ export function RebindTool (props: Props): React.ReactElement {
       items,
       fieldMap
     )
+
+    // r028.170 (BUG-TEXT-CASE-001): every rebound query was set to 'mixed' by applyRebinding.
+    updatedItems.forEach((item, i) => {
+      if (item !== items[i]) logTextCaseModeSet(item.configId, 'mixed', 'rebind')
+    })
 
     const affectedCount = rebindState.analysis.affectedIndices.length
     const oldDsId = rebindState.activeDsId

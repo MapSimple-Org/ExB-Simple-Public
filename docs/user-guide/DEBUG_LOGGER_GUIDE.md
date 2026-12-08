@@ -301,6 +301,25 @@ The shared `debug-logger.ts` exports factory functions for the MapSimple widget 
 
 If you're building a widget outside the MapSimple family, use `createDebugLogger()` or instantiate `DebugLogger` directly.
 
+### QuerySimple text case events (r028.170, r028.171)
+
+QuerySimple logs how each query's text case mode (Mixed, Uppercase or Lowercase) shaped the search. All of these use the existing `TASK` tag, so `?debug=TASK` (or `?debug=all`) turns them on. No new tag was added.
+
+| Event | When | What it shows |
+|---|---|---|
+| `text-case-applied` | Runtime, on each attribute search | `configId`, `mode`, `source` (`saved`, `default` or `invalid`), `original` (the clause Experience Builder built), `sent` (the clause after the mode was applied), `changed` |
+| `sql-optimized` | Runtime, only when the clause changed | `original`, `optimized`. Kept from earlier releases. |
+| `text-case-mode-set` | Settings, each time a mode is written | `configId`, `mode`, `reason` (`new-query`, `author`, `fields-changed`, `data-source-changed`, `rebind`, `advice` or `check-all`) |
+| `text-case-detect-start` | Settings (r028.171), when the text case check starts | `configId`, `fields`, `trigger` (`open`, `detect-button` or `check-all`) |
+| `text-case-detect-result` | Settings (r028.171), when it finishes | `configId`, `status`, `fits`, `fields`, `ms`, `cacheHits`, and `reason` when there is one |
+| `text-case-detect-discarded` | Settings (r028.171), when a result is dropped because the query's data source or fields changed while it ran | `configId`, `reason` (`stale`) |
+| `text-case-check-all-start` | Settings (r028.171), when "Check all queries" starts | `widgetId`, `total` |
+| `text-case-check-all-done` | Settings (r028.171), when it finishes or is cancelled | `widgetId`, `checked`, `warnings`, `suggestions`, `couldNotCheck`, `cancelled` |
+
+There is also one line that is always on, with no debug flag: `BUG-TEXT-CASE-INVALID-MODE`. It is logged at BUG level on every search of a query whose saved mode is not one of the three valid values (for example a hand-edited `"Upper"`). It carries the query's `configId` and the bad value. That query runs as Uppercase.
+
+Tip: with `?debug=TASK` on, type `text-case` in the browser console's Filter box to see only these events.
+
 ## File Locations
 
 | File | Purpose |

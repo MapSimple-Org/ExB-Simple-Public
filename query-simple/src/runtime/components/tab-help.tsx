@@ -1,3 +1,4 @@
+// AI-ASSESS R1 c8a281d deep-read AC 2026-09-13 (baseline, not approval)
 /** @jsx jsx */
 // TabHelp — single "?" button + active-tab help popover (TAB_HELP_SPEC Phases 1-4, TODO #36)
 // Phase 2 (r028.134): per-tab org-configured markdown via widgetConfigManager, falling

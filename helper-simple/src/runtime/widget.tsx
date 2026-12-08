@@ -3,7 +3,7 @@ import { React, jsx, css, type AllWidgetProps, getAppStore, type IMState, Widget
 import { resolveWidgetSectionView, clickSectionViewNavItem } from './widget-placement'
 import { type IMConfig } from '../config'
 import { versionManager } from '../version-manager'
-import { createHelperSimpleDebugLogger } from 'widgets/shared-code/mapsimple-common'
+import { createHelperSimpleDebugLogger, findShortIdParamKeys } from 'widgets/shared-code/mapsimple-common'
 
 const debugLogger = createHelperSimpleDebugLogger()
 
@@ -429,8 +429,16 @@ export default class Widget extends React.PureComponent<AllWidgetProps<IMConfig>
     }
     
     // Check if any shortId matches in either hash or query string
+    // URL keys match the configured shortId ignoring case (#PIN= matches shortId pin).
+    // When several keys match (#pin=1&PIN=2), the first in URL order supplies the value.
+    // currentHash is built from the CONFIGURED shortId, never the URL key, so it stays
+    // comparable with the hashParam QuerySimple reports in its executed event.
     shortIds.forEach(shortId => {
-      const hashValue = hashParams.get(shortId) || queryParams.get(shortId)
+      const hashKey = findShortIdParamKeys(hashParams, shortId)[0]
+      const queryKey = findShortIdParamKeys(queryParams, shortId)[0]
+      const hashKeyValue = hashKey !== undefined ? hashParams.get(hashKey) : null
+      const urlKey = hashKeyValue ? hashKey : queryKey
+      const hashValue = hashKeyValue || (queryKey !== undefined ? queryParams.get(queryKey) : null)
       
       if (hashValue) {
         const currentHash = `${shortId}=${hashValue}`
@@ -439,6 +447,7 @@ export default class Widget extends React.PureComponent<AllWidgetProps<IMConfig>
           event: 'helpersimple-checkurl-shortid-match-detected',
           widgetId: config.managedWidgetId,
           shortId,
+          urlKey,
           hashValue,
           currentHash,
           lastExecutedHash: this.lastExecutedHash,

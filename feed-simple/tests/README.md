@@ -35,8 +35,10 @@ file is for a **FeedSimple-only** install (`feed-simple/` + `shared-code/`).
    The config loads Esri's own `client/jest.config.js` at runtime and adds the one module mapping
    the widgets need (`widgets/...` -> `your-extensions/widgets/...`). No Esri file is edited. It
    refuses to run, with a message saying where it expected to be, if the folders are not in the
-   location above. Expected result for a FeedSimple-only install on ExB 1.20: **9 suites, 298
-   tests, all passing** (verified in exactly this layout, 2026-09-09).
+   location above. Expected result for a FeedSimple-only install on ExB 1.20: **10 suites, 329
+   tests, all passing** (re-verified 2026-11-14 at r005.026 in a FeedSimple-only layout: `feed-simple`
+   and `shared-code` copied in, run with this config. The count rose from 9 suites, 298 tests
+   because `shared-code` gained the shortId test suite).
 
 **Alternative (no second config):** add one line inside the `moduleNameMapper: { ... }` block of
 `client/jest.config.js`, then run plain `npx jest your-extensions/widgets`:

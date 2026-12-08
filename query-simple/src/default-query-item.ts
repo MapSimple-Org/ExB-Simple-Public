@@ -4,9 +4,7 @@ import {
   UnitType,
   SpatialRelation,
   ListDirection,
-  PagingType,
-  FieldsType,
-  SymbolType
+  FieldsType
 } from './config'
 
 export const DEFAULT_QUERY_ITEM: Partial<QueryItemType> = {
@@ -29,32 +27,12 @@ export const DEFAULT_QUERY_ITEM: Partial<QueryItemType> = {
   spatialInteractiveBufferUnit: UnitType.Meters,
   spatialRelations: [SpatialRelation.Intersect],
   spatialRelationUseDataSources: [],
-  spatialRelationEnableSelectTool: false,
   spatialRelationEnableBuffer: false,
   spatialRelationBufferDistance: 0,
   spatialRelationBufferUnit: UnitType.Meters,
   resultListDirection: ListDirection.Vertical,
-  resultPagingStyle: PagingType.MultiPage,
   resultFieldsType: FieldsType.PopupSetting,
   resultContentExpression: '',
-  resultSymbolType: SymbolType.DefaultSymbol,
-  resultCustomSymbol: {
-    angle: 0,
-    color: [255, 255, 255, 255],
-    outline: {
-      color: [255, 255, 255, 255],
-      style: 'esriSLSSolid',
-      type: 'esriSLS',
-      width: 1
-    },
-    size: 6,
-    style: 'esriSMSCircle',
-    type: 'esriSMS',
-    xoffset: 0,
-    yoffset: 0
-  },
-  resultAllowChangeSymbol: false,
-  allowExport: false,
   sortOptions: [],
   spatialOnly: false,
   zoomToSelected: true,
@@ -62,13 +40,7 @@ export const DEFAULT_QUERY_ITEM: Partial<QueryItemType> = {
   enableSuggest: false,
   suggestMinChars: 2,
   suggestLimit: 10,
-  suggestFetchLimit: 50,
-  itemSizeMap: {
-    arrangementHorizontalPopper: {
-      minSize: { width: 300, height: 300 },
-      defaultSize: { width: 360, height: 480 }
-    }
-  }
+  suggestFetchLimit: 50
 }
 
 

@@ -5,6 +5,10 @@ All notable changes to the FeedSimple widget will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.20.0-r005.026] - 2026-11-14 - Shared-code consumer bump
+
+No FeedSimple change. QuerySimple r028.169 added `shared-code/mapsimple-common/short-id-utils.ts` and exported `doesShortIdMatch`, `findShortIdParamKeys`, and `isDuplicateShortId` from the shared-code barrel. FeedSimple does not use them. Bumped per the shared-code consumer rule.
+
 ## [1.20.0-r005.024] - 2026-09-09 - Test launch config
 
 ### Added

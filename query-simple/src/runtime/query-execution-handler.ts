@@ -1,3 +1,4 @@
+// AI-ASSESS R1 c8a281d deep-read AC 2026-09-13 (baseline, not approval)
 /**
  * Query Execution Handler
  *
@@ -307,7 +308,6 @@ export async function executeQueryInternal (
       ).then(directResult => ({
         records: directResult.records as DataRecord[],
         fields: directResult.fields,
-        _directPopupTemplate: directResult.popupTemplate,
         _directDefaultPopupTemplate: directResult.defaultPopupTemplate,
         // r028.114: carry the truncation flag through so the result handler can
         // tell "exactly N matched" from "N returned, more exist (hit the limit)".

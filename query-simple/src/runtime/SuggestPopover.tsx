@@ -6,6 +6,11 @@
  *   Desktop: position:fixed with viewport coords from getBoundingClientRect.
  *   Mobile:  jimu-ui Popper portals to document.body, escaping both
  *            overflow:hidden ancestors and MobilePanel's CSS transform trap.
+ *   r028.173 (BUG-SUGGEST-POSITION-001): desktop takes the Popper path too when the
+ *            input sits inside a transformed ancestor. A floating panel (a widget
+ *            opened from a controller) is moved with a CSS transform, which makes
+ *            position:fixed measure from the panel, not the screen, so the list
+ *            landed low and right by the panel's offset.
  *
  * Highlights matching prefix in bold. ARIA listbox pattern for screen readers.
  * Uses Calcite design tokens for consistent styling.
@@ -32,6 +37,26 @@ const getDesktopStyle = (rect: DOMRect, maxHeight: number) => css`
   width: ${rect.width}px;
   max-height: ${maxHeight}px;
 `
+
+/**
+ * r028.173: true when an ancestor makes position:fixed measure from itself instead of
+ * the viewport (transform, perspective or filter). Returns the ancestor's class for the log.
+ */
+const findFixedTrap = (el: HTMLElement | null): string | null => {
+  try {
+    for (let node = el?.parentElement; node; node = node.parentElement) {
+      const cs = window.getComputedStyle(node)
+      if ((cs.transform && cs.transform !== 'none') ||
+          (cs.perspective && cs.perspective !== 'none') ||
+          (cs.filter && cs.filter !== 'none')) {
+        return String(node.className || node.tagName).slice(0, 80)
+      }
+    }
+  } catch (e) {
+    return null
+  }
+  return null
+}
 
 const popoverBaseStyle = css`
   background: var(--sys-color-surface-paper);
@@ -145,13 +170,19 @@ export function SuggestPopover (props: SuggestPopoverProps) {
   const isMobile = hooks.useCheckSmallBrowserSizeMode()
   const [inputRect, setInputRect] = React.useState<DOMRect | null>(null)
   const [maxHeight, setMaxHeight] = React.useState(240)
+  // r028.173: the input is inside a transformed ancestor, so position:fixed cannot be used
+  const [fixedTrapped, setFixedTrapped] = React.useState(false)
 
   // Track input position + available space below
   React.useEffect(() => {
     if (!isOpen || !inputElement) {
       setInputRect(null)
+      setFixedTrapped(false)
       return
     }
+
+    const trap = isMobile ? null : findFixedTrap(inputElement)
+    setFixedTrapped(!!trap)
 
     const update = () => {
       const rect = inputElement.getBoundingClientRect()
@@ -160,6 +191,8 @@ export function SuggestPopover (props: SuggestPopoverProps) {
       debugLogger.log('SUGGEST', {
         event: 'popover-position',
         isMobile,
+        path: (isMobile || trap) ? 'popper' : 'fixed',
+        fixedTrap: trap,
         rectBottom: Math.round(rect.bottom),
         windowInnerHeight: window.innerHeight,
         spaceBelow: Math.round(window.innerHeight - rect.bottom),
@@ -226,7 +259,8 @@ export function SuggestPopover (props: SuggestPopoverProps) {
   )
 
   // Mobile: Popper portals to document.body (escapes overflow:hidden + transform trap)
-  if (isMobile) {
+  // r028.173: also on desktop when position:fixed is trapped (floating panel).
+  if (isMobile || fixedTrapped) {
     return (
       <Popper
         open
@@ -253,7 +287,7 @@ export function SuggestPopover (props: SuggestPopoverProps) {
     )
   }
 
-  // Desktop: position fixed (no transform trap outside MobilePanel)
+  // Desktop with no transformed ancestor: position fixed
   if (!inputRect) return null
 
   return (

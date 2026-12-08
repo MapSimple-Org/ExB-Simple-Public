@@ -1,3 +1,4 @@
+// AI-ASSESS R1 c8a281d deep-read AC 2026-09-13 (baseline, not approval)
 /**
  * Spatial Tab Content Component
  *
@@ -1244,6 +1245,14 @@ export function SpatialTabContent (props: SpatialTabContentProps) {
                 // When buffer is active, use the client-side buffered geometry directly
                 // so spatial relationships (within, crosses, etc.) evaluate against the
                 // actual buffered shape instead of relying on server-side query.distance
+                // TODO #46: negative buffer is an inward buffer and is a legitimate selection
+                // geometry for a polygon (for example a 300 ft inset of a large parcel). The
+                // `parsedBuffer > 0` gate below drops it, and the previewed inward polygon is
+                // discarded. FIX: allow a negative distance for POLYGON inputs, and before applying
+                // the spatial operation validate the returned buffered polygon is valid and has
+                // positive area - a large inward buffer on a small polygon collapses to empty and
+                // is not a legitimate selection, so reject that case. Point/line inputs with a
+                // negative distance are always empty and stay rejected. See TODO.md #46.
                 const parsedBuffer = parseFloat(bufferDistance) || 0
                 const useBufferedGeometry = parsedBuffer > 0 && bufferedGeometry
                 // r028.101: Pass ALL input geometries (one per type) so each type is

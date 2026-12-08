@@ -1,3 +1,4 @@
+// AI-ASSESS R1 c8a281d deep-read AC 2026-09-13 (baseline, not approval)
 /**
  * Spatial Query Execution Utility
  *
@@ -165,6 +166,8 @@ export async function executeSpatialQuery (
         query.outFields = outFields
 
         // Buffer distance/unit handled server-side by JSAPI
+        // TODO #46: this `> 0` guard also drops a negative (inward) buffer, which is legitimate
+        // for polygon inputs. Allow it for polygons; see TODO.md #46 and SpatialTabContent.tsx.
         if (bufferDistance && bufferDistance > 0) {
           query.distance = bufferDistance
           query.units = bufferUnit as any
@@ -315,7 +318,7 @@ export function convertSpatialResultsToRecords (
 
     // Stamp the source layer on each graphic. JSAPI 5.0 removed both
     // Graphic.sourceLayer and FeatureLayer.associatedLayer; Graphic.layer
-    // is still present and is what popup-render-pool / feature-info read.
+    // is still present and is what feature-info / result-feature-layer-popup read.
     layerResult.featureSet.features.forEach(graphic => {
       graphic.layer = featureLayer
     })

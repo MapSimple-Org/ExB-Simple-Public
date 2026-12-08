@@ -1,4 +1,4 @@
-import { combineFields, generateQueryParams, sanitizeQueryInput, isQueryInputValid, sanitizeSqlExpression, resolvePopupOutFields } from '../src/runtime/query-utils';
+import { combineFields, generateQueryParams, sanitizeQueryInput, isQueryInputValid, resolvePopupOutFields } from '../src/runtime/query-utils';
 import { FieldsType } from '../src/config';
 import { Immutable } from 'jimu-core';
 
@@ -94,11 +94,6 @@ describe('query-utils unit tests', () => {
       expect(sanitizeQueryInput('   ')).toBe(null);
       expect(sanitizeQueryInput(null as any)).toBe(null);
     });
-
-    it('should escape single quotes to prevent basic SQL injection', () => {
-      // In SQL, ' is escaped as ''
-      expect(sanitizeQueryInput("O'Malley")).toBe("O''Malley");
-    });
   });
 
   describe('isQueryInputValid', () => {
@@ -130,53 +125,6 @@ describe('query-utils unit tests', () => {
     it('should identify as valid if we explicitly say it is a list, even if empty', () => {
       expect(isQueryInputValid('', true)).toBe(true);
       expect(isQueryInputValid(null, true)).toBe(true);
-    });
-  });
-
-  describe('sanitizeSqlExpression (Complex Structures)', () => {
-    // Mock for setIn
-    const mockSetIn = jest.fn().mockImplementation((path, val) => ({
-      ...mockExpr,
-      setIn: mockSetIn
-    }));
-    
-    const mockExpr: any = {
-      parts: [
-        {
-          type: 'SINGLE',
-          valueOptions: { value: "  O'Reilly  " }
-        }
-      ],
-      setIn: mockSetIn
-    };
-
-    it('should sanitize a simple string part', () => {
-      const result = sanitizeSqlExpression(mockExpr);
-      expect(mockSetIn).toHaveBeenCalledWith(['parts', 0, 'valueOptions', 'value'], "O''Reilly");
-    });
-
-    it('should sanitize a Value List (array of objects) part', () => {
-      const complexExpr: any = {
-        parts: [
-          {
-            type: 'SINGLE',
-            valueOptions: {
-              value: [
-                { value: "  O'Reilly  ", label: "O'Reilly" },
-                { value: "  Smith  ", label: "Smith" }
-              ]
-            }
-          }
-        ],
-        setIn: jest.fn()
-      };
-      
-      const result = sanitizeSqlExpression(complexExpr);
-      const expectedArr = [
-        { value: "O''Reilly", label: "O'Reilly" },
-        { value: "Smith", label: "Smith" }
-      ];
-      expect(complexExpr.setIn).toHaveBeenCalledWith(['parts', 0, 'valueOptions', 'value'], expectedArr);
     });
   });
 

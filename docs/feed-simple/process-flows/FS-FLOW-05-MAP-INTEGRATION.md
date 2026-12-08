@@ -14,6 +14,8 @@ skip optimization that prevents redundant feature service requests.
 - `feed-simple/src/utils/feature-join.ts` -- JSAPI FeatureLayer queries (respects definitionExpression)
 - `feed-simple/src/utils/data-source-builder.ts` -- output DS JSON for settings
 
+Line references in the diagrams below predate the current file sizes (`widget.tsx` 1654 lines, `map-interaction.ts` 363, `feature-join.ts` 143, `feed-layer-manager.ts` 760 at c8a281d) and are not renumbered here; anchors given in the corrections section at the end of this doc are current at c8a281d.
+
 ---
 
 ## Configuration Requirements
@@ -65,24 +67,22 @@ Triggered after every successful feed fetch (widget.tsx:619) and on DS creation
       |   })
       |
       v
- queryGeometries(params)                     <- map-interaction.ts:168
+ queryGeometries(params)                     <- map-interaction.ts:205 (c8a281d)
       |
-      +-- Get DataSource from DSManager      :172
-      |   → bail if null
+      +-- Guard: no mapView available?       :208-211
+      |   → bail { skipped: true, newJoinIds: previousJoinIds }
       |
-      +-- Get DS URL for layer matching      :177
-      |   dsJson.url → bail if empty
-      |
-      +-- Guard: no mapView available?       :183
-      |   → bail (r001.035)
-      |
-      +-- Find ACTUAL FeatureLayer on map    :191-193
-      |   mapView.map.allLayers.find(        (r001.035)
-      |     layer.type === 'feature' &&
-      |     dsUrl.includes(layer.url))
+      +-- findJoinedFeatureLayer(            :215 → helper at :265-278
+      |     mapView, dataSourceId)
+      |   → DataSourceManager.getDataSource(dataSourceId)
+      |   → dsUrl = getDataSourceJson().url, null if empty
+      |   → mapView.map.allLayers.find(
+      |       l.type === 'feature' && l.url &&
+      |       dsUrl.toLowerCase().includes(l.url.toLowerCase()))
       |   → This layer carries the web map's
       |     definitionExpression and filters
-      |   → bail if not found
+      |   → bail { skipped: true, newJoinIds: previousJoinIds }
+      |     if the helper returns null       :216-219
       |
       +-- Collect join values from items     :200-203
       |   items.map(item => item[joinFieldFeed])
@@ -188,8 +188,11 @@ chain: Feed Map Layer → Spatial Join → External Link.
       +-- Priority 1: Feed Map Layer?        :664
       |   (isFeedMapLayerConfigured + mapView)
       |   +-- YES --> see FS-FLOW-07
-      |   |   zoomToFeedPoint with skipZoom
-      |   |   if returns false → showNoGeometryMessage()  (r001.035)
+      |   |   mode = enableCenterOnClick === true ? 'pan'
+      |   |        : enableZoomOnClick !== false ? 'zoom' : 'select'
+      |   |   navigateToFeedPoint(mapView, item, config, mode)
+      |   |     (widget.tsx:953-957; feed-layer-manager.ts:691-753 at c8a281d)
+      |   |   if it resolves false → showNoGeometryMessage()
       |   +-- NO --> continue
       |
       +-- Priority 2: Spatial Join?          :684
@@ -204,9 +207,11 @@ chain: Feed Map Layer → Spatial Join → External Link.
       |   |   |   inferGeometryType()
       |   |   |   new Graphic({ attrs, geom })
       |   |   |   |
-      |   |   |   +-- enableZoomOnClick?
-      |   |   |   |   YES → goTo().then(doIdentify)
-      |   |   |   |   NO  → doIdentify() immediately
+      |   |   |   +-- enableCenterOnClick === true?    (widget.tsx:1002-1009)
+      |   |   |   |   YES → goTo(buildPanTarget).then(doIdentify)
+      |   |   |   +-- else enableZoomOnClick !== false? (:1010-1016)
+      |   |   |   |   YES → goTo(buildGoToTarget).then(doIdentify)
+      |   |   |   +-- else → doIdentify() immediately   (:1017-1020)
       |   |   |   |
       |   |   |   +-- setState({ selectedItemId })
       |   |   |
@@ -220,14 +225,19 @@ chain: Feed Map Layer → Spatial Join → External Link.
       |
       +-- Priority 3: External Link?         :742
           externalLinkTemplate?
-          +-- YES --> substitute tokens
-          |   window.open(url, '_blank')
+          +-- YES --> resolveExternalLinkUrl(template, item)
+          |   (shared-code/mapsimple-common/token-renderer.ts:403-417;
+          |    returns undefined when isDangerousUrl, :415 → no-op)
+          |   window.open(url, '_blank', 'noopener')   (widget.tsx:1039)
           +-- NO --> no-op
 ```
 
 **Key design decision (r001.034):** Zoom and identify are independent.
 `enableZoomOnClick` controls only the `goTo` animation. Popups and feature
-identification always run, regardless of zoom setting.
+identification always run, regardless of zoom setting. `enableCenterOnClick === true`
+selects a pan `goTo` (`buildPanTarget`, map-interaction.ts:97-106) instead of the zoom
+one and takes precedence over `enableZoomOnClick` (widget.tsx:1001-1009 at c8a281d);
+identify still runs after it.
 
 ---
 
@@ -264,7 +274,7 @@ When matched, the `noGeometryMessage` prop is passed to `FeedCard`:
 | Path | Message (i18n key) | Trigger |
 |------|-------------------|---------|
 | Spatial join | `noGeometryOnMap` | `geometryMap` has no entry for join value |
-| Feed Map Layer | `noValidCoordinates` | `zoomToFeedPoint` returns false (missing/NaN coords) |
+| Feed Map Layer | `noValidCoordinates` | `navigateToFeedPoint` resolves false (missing/NaN coords at feed-layer-manager.ts:697-703, or its catch at :746-752) |
 
 ---
 
@@ -300,31 +310,42 @@ REST API JSON omits the `type` property that JSAPI requires for autocasting:
 | `zoomFactorPoint` | 15 | Map zoom level for point features (no hard max — JSAPI clamps to basemap) |
 | `zoomFactorPoly` | 1.5 | Extent expansion factor (1.0 = tight, 2.0 = double) |
 | `enableZoomOnClick` | true | When false, zoom is skipped but identify/popup still runs |
+| `enableCenterOnClick` | false (checked `=== true`) | When true, card click pans to the feature without changing zoom; identify/popup still runs (widget.tsx:1002-1009, :954-957 at c8a281d) |
+
+All `goTo` calls on this path pass a literal `duration: 800` (widget.tsx:1007, :1014,
+:1134; feed-layer-manager.ts:715, :717 at c8a281d). `constants.ts:9` defines
+`MAP_ANIMATION_DURATION_MS = 800`. `grep -n constants widgets/feed-simple/src/runtime/widget.tsx`
+returns no line (exit 1; positive control: `utils/map-interaction.ts:18` and
+`utils/feed-layer-manager.ts:23` both import `MOBILE_BREAKPOINT_PX` from `../constants`),
+so the constant is not consumed by `widget.tsx`, and `feed-layer-manager.ts` imports the
+module without using that constant.
 
 ---
 
 ## Feature Identification (Popup)
 
 The widget identifies the feature on the map layer and opens its configured
-popup. When zoom is enabled, this runs after the `goTo` animation completes.
-When zoom is disabled (`enableZoomOnClick === false`), it runs immediately.
+popup. When zoom or center is enabled, this runs after the `goTo` animation completes.
+When neither is enabled (`enableZoomOnClick === false` and `enableCenterOnClick` not
+`true`), it runs immediately.
 
 ```
- identifyFeatureOnMap(params)                <- map-interaction.ts:86
+ identifyFeatureOnMap(params)                <- map-interaction.ts:127 (c8a281d)
       |
-      +-- Get origin DS from DataSourceManager
-      |   → extract DS URL
+      +-- Guard: no mapView? → return        :129
       |
-      +-- Find matching FeatureLayer on map
-      |   mapView.map.allLayers.find(layer =>
-      |     layer.type === 'feature' &&
-      |     dsUrl.includes(layer.url))
+      +-- findJoinedFeatureLayer(            :132 → helper at :265-278
+      |     mapView, dataSourceId)
+      |   (DS lookup, DS URL, case-insensitive
+      |    URL containment; same helper as queryGeometries)
       |
-      +-- Guard: no layer found?
+      +-- Guard: no layer found?             :133-136
       |   → log and return
       |
-      +-- featureLayer.queryFeatures()
-      |   where: joinField = joinValue
+      +-- featureLayer.queryFeatures()       :140-146
+      |   where: buildWhereClause(joinField, [joinValue])
+      |          (feature-join.ts:33-40: `joinField IN (...)`,
+      |           numeric unquoted, strings quoted with '' escaping)
       |   outFields: ['*']
       |   returnGeometry: true
       |
@@ -425,10 +446,10 @@ map showing which features correspond to the currently visible cards.
       v
  applyFilterEffect(params)                   <- map-interaction.ts
       |
-      +-- findJoinedFeatureLayer()
+      +-- findJoinedFeatureLayer()           (map-interaction.ts:265-278)
       |   mapView.map.allLayers.find(
-      |     layer.type === 'feature' &&
-      |     dsUrl.includes(layer.url))
+      |     l.type === 'feature' && l.url &&
+      |     dsUrl.toLowerCase().includes(l.url.toLowerCase()))
       |   → bail if not found
       |
       +-- mapView.whenLayerView(layer)
@@ -473,4 +494,18 @@ map showing which features correspond to the currently visible cards.
 
 ---
 
-*Last updated: r002.030 (2026-03-14)*
+*Last updated: r002.030 (2026-03-14); drift corrections 2026-09-12 (review), no code change*
+
+## Corrections applied 2026-09-12 (flow drift verification)
+
+Source: `.review/2026-09-12/flow-drift/FS-FLOW-05.md`. Anchors re-read from the working tree, which matches c8a281d for every FeedSimple and shared-code file (`git diff --stat c8a281d HEAD -- widgets/feed-simple widgets/shared-code` printed nothing). Paths below are under `widgets/feed-simple/src/` unless prefixed.
+
+- Doc said `queryGeometries` fetches the DataSource and URL inline, then guards `mapView`, then matches `dsUrl.includes(layer.url)`. Code guards `mapView` first (`utils/map-interaction.ts:208-211`), then calls `findJoinedFeatureLayer` (`:215`, helper `:265-278`), which does the DS lookup and matches `l.type === 'feature' && l.url && dsUrl.toLowerCase().includes(l.url.toLowerCase())` (`:273-275`). Bail returns carry `skipped: true` and `newJoinIds: previousJoinIds` (`:210`, `:218`, `:227`). Report rows L70-73, L76-77, L79-85; section 2 items 5 and 6.
+- Doc said Priority 1 calls `zoomToFeedPoint with skipZoom`. Code calls `navigateToFeedPoint(this.mapView, item, this.props.config, mode)` with `mode` in `'zoom' | 'pan' | 'select'` chosen from `enableCenterOnClick` and `enableZoomOnClick`. `runtime/widget.tsx:953-957`; `utils/feed-layer-manager.ts:691-753`. `grep -rn zoomToFeedPoint widgets/feed-simple/src` hits only the comment at `feed-layer-manager.ts:685`. Report rows L188-193, L264-267; section 2 item 1.
+- Doc said the spatial-join branch is two-way on `enableZoomOnClick`. Code is three-way: `enableCenterOnClick === true` pans via `buildPanTarget` (`widget.tsx:1002-1009`), else `enableZoomOnClick !== false` zooms (`:1010-1016`), else identifies immediately (`:1017-1020`). Report row L207-209; section 2 item 1.
+- Doc said Priority 3 substitutes tokens and calls `window.open(url, '_blank')`. Code resolves through `resolveExternalLinkUrl` (`widgets/shared-code/mapsimple-common/token-renderer.ts:403-417`, undefined when `isDangerousUrl` at `:415`) and calls `window.open(url, '_blank', 'noopener')` (`widget.tsx:1035-1039`). Report row L221-225.
+- Doc said `identifyFeatureOnMap` does its own DS/URL lookup and queries `where: joinField = joinValue`. Code uses `findJoinedFeatureLayer` (`map-interaction.ts:132`) and `buildWhereClause(joinField, [joinValue])` (`:140`), which emits an `IN (...)` clause (`utils/feature-join.ts:33-40`). Report rows L315-324, L326-329.
+- Doc did not mention `goTo` durations. Code passes the literal `800` at `widget.tsx:1007`, `:1014`, `:1134` and `feed-layer-manager.ts:715`, `:717`; `constants.ts:9` defines `MAP_ANIMATION_DURATION_MS = 800`; `grep -n constants runtime/widget.tsx` returns no line (exit 1; positive controls `utils/map-interaction.ts:18`, `utils/feed-layer-manager.ts:23`). Report section 2 item 12.
+- Doc's FeatureEffect block repeated the old `dsUrl.includes(layer.url)` comparison for the same helper; updated to the case-insensitive form at `map-interaction.ts:273-275`. Same row as the first bullet (L79-85); the surrounding block (row L426-449) otherwise matched.
+- Not renumbered: line ranges in rows L31, L43, L44, L54, L68, L98, L183, L195, L240, L252, L276, L289, L313, L369, L376 moved but the described behavior matches; a sentence near the top states that line references predate the current file sizes.
+- Left as is: section 2 items 2, 3, 4, 7-11, 13-16 (toolbar buttons, `ensureFeedLayerVisible`, mobile popup params, map-to-card sync, `resolveLinkUrl`, extra debug actions) describe code the doc never claimed and were not flagged as drift; the `'1=0'` where clause when `filteredJoinValues` is empty (`map-interaction.ts:326-328`) sits in a row marked matches and is noted here only.

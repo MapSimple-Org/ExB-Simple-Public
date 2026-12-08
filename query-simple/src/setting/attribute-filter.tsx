@@ -11,7 +11,7 @@ import {
   Immutable,
   hooks
 } from 'jimu-core'
-import { TextInput, TextArea, Collapse, Button, Switch, NumericInput } from 'jimu-ui'
+import { TextInput, TextArea, Collapse, Button, Switch, NumericInput, Select } from 'jimu-ui'
 import { SqlExpressionBuilderPopup } from 'jimu-ui/advanced/sql-expression-builder'
 import { getJimuFieldNamesBySqlExpression } from 'jimu-ui/basic/sql-expression-runtime'
 import { SettingRow, SettingSection } from 'jimu-ui/advanced/setting-components'
@@ -19,6 +19,9 @@ import defaultMessages from './translations/default'
 import type { QueryItemType } from '../config'
 import { DEFAULT_QUERY_ITEM } from '../default-query-item'
 import { TitleComponent } from './titleComponent'
+import { buildItemForSqlExpressionChange, logTextCaseModeSet } from './query-item-builders'
+import { resolveTextCaseMode, haveQueryFieldsChanged } from '../runtime/text-case'
+import { TextCaseAdvice } from './text-case-advice'
 
 interface Props {
   queryItem: ImmutableObject<QueryItemType>
@@ -61,22 +64,36 @@ export function AttributeFilterSetting (props: Props) {
     }
   }
 
-  const handleSqlExpressionChanged = (sqlExprObj: IMSqlExpression) => {
-    const { dataSourceId, mainDataSourceId, dataViewId, rootDataSourceId } = queryItem.useDataSource
-    const nextSqlExprObj = sqlExprObj?.parts?.length > 0 ? sqlExprObj : null
-    let newItem = queryItem.set('sqlExprObj', nextSqlExprObj)
-    const fields = getJimuFieldNamesBySqlExpression(Immutable(nextSqlExprObj))
-
-    const nextUseDataSource = {
-      dataSourceId,
-      mainDataSourceId,
-      dataViewId,
-      rootDataSourceId,
-      fields
+  // r028.170 (BUG-TEXT-CASE-001): the field names an expression searches. Never throws.
+  const readExpressionFields = (expr: any): string[] => {
+    try {
+      const fields = getJimuFieldNamesBySqlExpression(Immutable(expr ?? null))
+      return fields ? Array.from(fields as any) : []
+    } catch (e) {
+      return []
     }
-    newItem = newItem.set('useDataSource', nextUseDataSource)
+  }
+
+  const handleSqlExpressionChanged = (sqlExprObj: IMSqlExpression) => {
+    const nextSqlExprObj = sqlExprObj?.parts?.length > 0 ? sqlExprObj : null
+    const prevFields = readExpressionFields(queryItem.sqlExprObj)
+    const nextFields = readExpressionFields(nextSqlExprObj)
+
+    // r028.170: the item is built in query-item-builders.ts. When the author changes
+    // which fields the query searches, textCaseMode becomes 'mixed' (always correct).
+    // When the fields are the same, the mode is left exactly as it was. This handler
+    // is also called on open when ExB regenerates the display SQL (see the
+    // DataSourceComponent below); the fields do not change then, so no mode is written.
+    const newItem = buildItemForSqlExpressionChange(queryItem, nextSqlExprObj, prevFields, nextFields)
+    if (haveQueryFieldsChanged(prevFields, nextFields)) {
+      logTextCaseModeSet(queryItem.configId, 'mixed', 'fields-changed')
+    }
     onQueryItemChanged(newItem, true)
   }
+
+  // r028.170: shown for a query with no saved mode as Uppercase (what it runs as),
+  // without saving anything. Only the author picking a value writes it.
+  const effectiveTextCaseMode = resolveTextCaseMode(currentItem.textCaseMode).mode
 
   const titleComponent = (
     <TitleComponent label='attributeFilter' enabled={enabled} onChange={(e) => { onPropertyChanged('useAttributeFilter', e.target.checked) }} />
@@ -117,6 +134,42 @@ export function AttributeFilterSetting (props: Props) {
             onClick={(e) => { e.currentTarget.select() }}
             placeholder={getI18nMessage('pleaseAddYourSQLExpressionsFirst')}
           />
+        </SettingRow>
+        <SettingRow flow='wrap' label={getI18nMessage('textCaseMode')}>
+          <Select
+            aria-label={getI18nMessage('textCaseMode')}
+            className='w-100'
+            size='sm'
+            value={effectiveTextCaseMode}
+            onChange={(e) => {
+              const mode = e.target.value
+              logTextCaseModeSet(queryItem.configId, mode, 'author')
+              onPropertyChanged('textCaseMode', mode)
+            }}
+          >
+            <option value='mixed'>{getI18nMessage('textCaseModeMixed')}</option>
+            <option value='upper'>{getI18nMessage('textCaseModeUpper')}</option>
+            <option value='lower'>{getI18nMessage('textCaseModeLower')}</option>
+          </Select>
+        </SettingRow>
+        {/* r028.171: checks the data once when this filter is opened and says whether the
+            mode above fits. Shows only; the switch button is the one thing that writes. */}
+        <TextCaseAdvice
+          queryItem={currentItem}
+          effectiveMode={effectiveTextCaseMode}
+          enabled={!!enabled}
+          onSwitch={(mode) => {
+            logTextCaseModeSet(queryItem.configId, mode, 'advice')
+            onPropertyChanged('textCaseMode', mode)
+          }}
+        />
+        <SettingRow>
+          <div
+            className='text-break'
+            css={css`font-size: 12px; line-height: 1.4; color: var(--sys-color-surface-paper-hint);`}
+          >
+            {getI18nMessage('textCaseModeHelp')}
+          </div>
         </SettingRow>
         <SettingRow label={getI18nMessage('description')} flow='wrap'>
           <TextArea

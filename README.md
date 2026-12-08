@@ -2,20 +2,48 @@
 
 Custom widgets for ArcGIS Experience Builder Developer Edition. Built for performance, deep-linking, and advanced result management.
 
-**Current Version**: QS `1.20.0-r028.160` | FS `1.20.0-r005.024`
-**Latest Update**: One command runs the shipped unit tests, with a launch config for each family (September 9, 2026)
+**Current Version**: QS `1.20.0-r028.174` | FS `1.20.0-r005.026`
+**Latest Update**: Text search works on mixed-case data, searches with an apostrophe work, Short IDs in links ignore letter case, typeahead list position fixed in floating panels (December 7, 2026)
 
 ## Key Differentiators (Why QuerySimple?)
 
 QuerySimple is designed to solve the common pain points of the standard Experience Builder query widget:
 
-- **93% Latency Reduction**: Powered by a **Universal SQL Optimizer** that automatically rewrites expensive queries to use database indexes, plus **Attribute Stripping** to minimize network payloads.
+- **Performance**: QuerySimple requests only the fields a result needs (**Attribute Stripping**), and each query has a **text case mode** that can send the bare field so the database can use its index. Measured for text case mode on its own, 2026-12-07: about 80 ms faster per search than the function-wrapped form, on an indexed field with count-only queries against a 637,000-row non-hosted layer (King County parcels on ArcGIS Server). That is a floor, not a typical figure. The earlier headline figure, 21 seconds down to 1.4 seconds (93%), was measured in December 2025 on r017.39, a release that bundled three changes (the SQL rewrite, Attribute Stripping, and an instant UI response); it was never split between them and is not a measurement of text case mode.
 - **Dual-Mode Deep Linking**: Support for both Hash Fragments (`#shortId=val`) and Query Strings (`?shortId=val`).
 - **Results Accumulation**: Unlike the standard widget which clears results on every search, QuerySimple allows you to "Add to" or "Remove from" a selection set across multiple different queries.
 - **Discoverable Automation**: An interactive "Info Button" automatically appears to show users exactly how to deep-link to the current layer.
 - **Persistence & Restoration**: Selections are maintained even when the identify tool is used, ensuring users never lose their search context.
 
 ---
+
+## What's New (r028.174 + r005.026, December 7, 2026)
+
+> Full release notes: [RELEASE_QS-r028.174_FS-r005.026](docs/releases/RELEASE_QS-r028.174_FS-r005.026.md)
+
+A small release with fixes that matter.
+
+> **After you update:** if your data is not stored in ALL UPPERCASE, open the widget's settings once. The new **Text case check** section has a **Check all queries** button that looks at each query's data and lists the ones that need a change. Existing queries behave exactly as before until you press a switch button.
+
+### Text search works on mixed-case data
+
+On a layer whose text is stored in mixed case, such as `Churchill`, a query using "is" or "contains" returned nothing. Each query now has a **Text case of the data** setting in its Attribute filter: **Mixed case (always correct)**, the default for new queries, or **All uppercase** / **All lowercase**, which are faster on large layers and correct only when the data is stored that way. Queries saved before this release keep running as All uppercase, so no existing app changes on update.
+
+### Settings checks the data for you
+
+When a query's Attribute filter is opened in settings, the data is checked and a warning or a suggestion appears under the setting, with a one-click switch. **Detect** checks again. Nothing is saved without a click, and the live app makes no extra requests.
+
+### Searches containing an apostrophe work
+
+A value such as `O'Brien` was escaped twice and matched nothing. Values are now escaped once, by Experience Builder's own SQL builder.
+
+### Short IDs in links ignore letter case
+
+`#PIN=123`, `#Pin=123` and `?PIN=123` all run the query whose Short ID is `pin`. Before, any other spelling was silently ignored.
+
+### Typeahead list sits under its box in a floating panel
+
+When QuerySimple was opened from a controller into a floating panel, the suggestion list appeared away from its text box. Fixed.
 
 ## What's New (r028.160 + r005.024, September 9, 2026)
 

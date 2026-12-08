@@ -1,3 +1,4 @@
+// AI-ASSESS R1 c8a281d deep-read AC 2026-09-13 (baseline, not approval)
 import React from 'react'
 import { type FeatureDataRecord } from 'jimu-core'
 import { SelectionType } from '../../config'

@@ -1,3 +1,4 @@
+// AI-ASSESS R1 c8a281d deep-read AC 2026-09-13 (baseline, not approval)
 /**
  * sql-clause-utils.ts — Type guards for the jimu-core SqlClause / SqlClauseSet union.
  *

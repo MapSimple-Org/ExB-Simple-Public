@@ -19,10 +19,10 @@ other widgets react to selections.
 
 | Trigger | Function | Location |
 |---------|----------|----------|
-| Query results loaded | `selectRecordsAndPublish()` | selection-utils.ts:495 |
-| Result row clicked | `selectRecordsAndPublish()` | Called from query-result.tsx |
-| Spatial query results | `selectRecordsAndPublish()` | Called from query-task.tsx `handleExecuteSpatialQuery` with `skipOriginDSSelection = true` |
-| Clear results | `clearAllSelectionsForWidget()` | selection-utils.ts:278 |
+| Query results loaded | `selectRecordsAndPublish()` | selection-utils.ts:495, called from query-result.tsx:598 with `alsoPublishToOutputDS = false`, `useGraphicsLayer = true`, `skipOriginDSSelection = true` unconditionally (:603-607) |
+| Result row clicked | `selectRecordsAndPublish()` | Called from query-result.tsx:1050 with `alsoPublishToOutputDS = true`, `useGraphicsLayer = false`, `skipOriginDSSelection = !graphicsLayer` (:1049; origin DS selection is skipped when no graphics layer exists, i.e. Path 3) |
+| Spatial query results | `selectRecordsAndPublish()` | Called from query-task.tsx `handleExecuteSpatialQuery` (:1235) with `skipOriginDSSelection = true`; gated on `recordsToDisplay.length > 0 && graphicsLayer && mapView` (:1230). Afterwards :1259-1261 calls `outputDS.selectRecordsByIds()` a second time with `r.getId()` values, no `String()` coercion |
+| Clear results | `clearAllSelectionsForWidget()` | selection-utils.ts:278, called from query-clear-handler.ts:280 with `useGraphicsLayer: false` and `onDestroyGraphicsLayer: undefined` (:283, :288), so the graphics-layer branch (:358-377) does not run on this entry; the handler cleans the layer before the call |
 | Clear selection | `clearSelectionInDataSources()` | selection-utils.ts:242 |
 | X button on result | `removeRecordsFromOriginSelections()` | results-management-utils.ts:306 |
 | Output DS selection cleared externally | `handleDataSourceInfoChange()` | query-result.tsx:781 |
@@ -30,7 +30,10 @@ other widgets react to selections.
 > **Spatial query note:** Spatial query records come from target layers (e.g.,
 > Parcels, Trails), not the widget's configured outputDS origin. Because there is
 > no single origin DS that owns these records, `skipOriginDSSelection = true` is
-> passed to avoid selecting into an unrelated origin DS.
+> passed to avoid selecting into an unrelated origin DS. The Query-results-loaded
+> entry passes the same flag unconditionally (query-result.tsx:607), so origin DS
+> selection from this helper happens only on the row-click entry, and there only
+> when a graphics layer exists.
 
 ---
 
@@ -49,8 +52,10 @@ other widgets react to selections.
       │   │       ├── outputDS.getOriginDataSources()[0]
       │   │       └── Fallback: outputDS if has .layer/.type
       │   │
-      │   ├── Graphics Layer path             :121-148
-      │   │   └── useGraphicsLayer && graphicsLayer?
+      │   ├── Graphics Layer path             :121-172
+      │   │   └── useGraphicsLayer && mapView && records.length > 0 && graphicsLayer?  :121
+      │   │       (any of the four missing, including an empty records array:
+      │   │        layer-selection branch at :173 runs and the graphics layer is not touched)
       │   │       ├── Wait for pendingGraphicsOperation  :123
       │   │       ├── clearGraphicsLayerOrGroupLayer()    :145
       │   │       └── addHighlightGraphics(layer, records, mapView)  :147
@@ -66,16 +71,20 @@ other widgets react to selections.
       └── publishSelectionMessage(...)        ← :452
           │
           ├── Get origin DS                   :460
-          ├── Publish to origin DS            :462-465
+          ├── originDS? Publish to origin DS  :462-465
           │   └── DataRecordsSelectionChangeMessage(widgetId, records, [originDS.id])
-          └── alsoPublishToOutputDS?          :466-477
+          ├── !originDS && alsoPublishToOutputDS?  :466-470
+          │   └── Publish to output DS instead
+          │       (no origin DS and flag false: nothing is published)
+          └── alsoPublishToOutputDS && originDS?  :473-477
               └── Publish to output DS too
 ```
 
 ### Path 3 (FeatureLayer) Note
 
-The "Graphics Layer path" branch above (lines 52-56) fires only when
-`useGraphicsLayer && graphicsLayer` are set, i.e., Path 1 (highlight-only) is active.
+The "Graphics Layer path" branch above fires only when `useGraphicsLayer`,
+`mapView`, a non-empty `records` array, and `graphicsLayer` are all present
+(selection-utils.ts:121), i.e., Path 1 (highlight-only) is active.
 **Path 3 does NOT visualize selection through this branch.** The
 origin/output DS selection writes still happen for Path 3 (the shared
 selection state is path-agnostic), but the on-map visualization is driven
@@ -91,6 +100,8 @@ FLOW-03 / FLOW-08 for Path 3's visualization flow.
 ```
  clearAllSelectionsForWidget(options)         ← selection-utils.ts:278
       │
+      ├── Guard: !outputDS → log and exit     :301-308
+      │
       ├── Multi-source clearing               :310-356
       │   ├── Get all output DS for widget via DataSourceManager
       │   ├── For each unique origin DS:
@@ -100,20 +111,34 @@ FLOW-03 / FLOW-08 for Path 3's visualization flow.
       ├── Clear graphics layer                :358-377
       │   └── useGraphicsLayer && mapView?
       │       ├── clearAnyResultLayerContents(widgetId, mapView)  :361
+      │       │   (graphics-cleanup-utils.ts:97-117: clears
+      │       │    querysimple-highlight-{widgetId} and also calls
+      │       │    removeAll() on querysimple-buffer-{widgetId})
       │       └── onDestroyGraphicsLayer?.()                      :369
       │
       ├── Clear popup if open                 :380
       │   └── mapView.popup.close()           :381
       │
-      ├── Clear selection in output DS        :385
+      ├── Clear selection in origin + output DS  :385
       │   └── clearSelectionInDataSources()   ← selection-utils.ts:242
+      │       ├── clearGraphicsLayerOrGroupLayer() if useGraphicsLayer && graphicsLayer  :249-255
+      │       ├── selectRecordsInDataSources(outputDS, [], undefined, false)  :259
+      │       │   (origin DS selectRecordsByIds([]) at :205, output DS at :219)
+      │       ├── publishSelectionMessage(widgetId, [], outputDS, true)  :263
+      │       │   (empty message to origin DS :464 and, when an origin exists, to output DS :475)
+      │       └── clearDataSParameterFromHash()  :268
       │
       ├── Dispatch selection event            :388-389
       │   └── dispatchSelectionEvent(widgetId, [], ..., 0)
       │       └── eventManager.dispatchSelectionEvent()
       │
-      └── Destroy output data sources?        :398-425
-          └── destroyOutputDataSources option
+      ├── Publish DataRecordSetChangeMessage(widgetId, Remove, [outputDS.id])  :393-394
+      ├── Publish DataRecordsSelectionChangeMessage(widgetId, [], [outputDS.id])  :395
+      │
+      └── destroyOutputDataSources?           :398-425
+          ├── YES: dsManager.destroyDataSource() per {widgetId}_output_* DS,
+          │        errors swallowed                 :398-421
+          └── NO:  outputDS.clearSourceRecords()   :422-425
 ```
 
 ---
@@ -232,6 +257,9 @@ visual beacon, not a selection change.
  PopupTemplate CustomContent creator fires
       │                                  ← result-feature-layer-popup.ts:~203
       ├── Resolve compositeKey from graphic attributes
+      │   (key not in the widget's record registry: returns
+      │    createFallbackDiv('Record no longer available') and
+      │    no event is dispatched, :191-200)
       │
       ├── window.dispatchEvent(
       │     'querysimple-popup-feature-identified',
@@ -241,7 +269,12 @@ visual beacon, not a selection change.
       ▼
  query-result.tsx useEffect listener
       │                                  ← query-result.tsx:~235
-      ├── Filter by widgetId (multi-widget safe)
+      ├── Filter by widgetId (multi-widget safe)  :240
+      │
+      ├── Return early when widgetConfigManager.getFlashOnMapIdentify(widgetId)
+      │   is false (r028.048)                     :243
+      │
+      ├── requestAnimationFrame wraps the DOM work below  :248
       │
       ├── querySelector('[data-composite-key="..."]')
       │   (data attribute set on each card in query-result-item.tsx)
@@ -249,7 +282,7 @@ visual beacon, not a selection change.
       ├── scrollIntoView({ behavior: 'smooth', block: 'start' })
       │
       ├── IntersectionObserver waits for card to be visible
-      │   (scrollIntoView is async with no callback)
+      │   (scrollIntoView is async with no callback; threshold 0.5, :267)
       │
       ├── classList.add('map-identified-flash')
       │   (CSS @keyframes: hover purple tint, 1.2s fade)
@@ -280,4 +313,55 @@ visual beacon, not a selection change.
 
 ---
 
-*Last updated: r028.118 (2026-06-02) — re-synced selection-utils.ts, query-result.tsx, query-result-item.tsx, record-removal-handler.ts and results-management-utils.ts line refs; removed nonexistent selectRecordById() step from the select diagram*
+*Last updated: r028.118 (2026-06-02) — re-synced selection-utils.ts, query-result.tsx, query-result-item.tsx, record-removal-handler.ts and results-management-utils.ts line refs; removed nonexistent selectRecordById() step from the select diagram. Drift corrections 2026-09-12 (review), no code change.*
+
+## Corrections applied 2026-09-12 (flow drift verification)
+
+All anchors are at c8a281d (working tree confirmed identical to c8a281d under `widgets/` via `git diff --quiet c8a281d HEAD -- widgets/`). Rows refer to `.review/2026-09-12/flow-drift/FLOW-05.md`.
+
+- Select diagram and Path 3 note said the graphics branch fires on `useGraphicsLayer && graphicsLayer`. The code also requires `mapView` and a non-empty `records` array; otherwise the layer-selection branch runs and the graphics layer is not touched. `widgets/query-simple/src/runtime/selection-utils.ts:121`, `:173`. Section 1 row L53; section 2 item 1.
+- Publish diagram read as if the origin DS message always went out and the output DS message was additive. With no origin DS, the output DS message is sent only when `alsoPublishToOutputDS` is true, and nothing is published when it is false. `selection-utils.ts:462-477`. Section 2 item 5.
+- Clear diagram had no guard. `clearAllSelectionsForWidget` logs and returns when `outputDS` is falsy. `selection-utils.ts:301-308`. Section 2 item 8.
+- Clear diagram named only the highlight layer. `clearAnyResultLayerContents` also calls `removeAll()` on `querysimple-buffer-{widgetId}`. `widgets/query-simple/src/runtime/graphics-cleanup-utils.ts:97-117`. Section 2 item 11.
+- Clear diagram labelled the :385 step "Clear selection in output DS". `clearSelectionInDataSources` also clears the origin DS selection, publishes empty selection messages to origin and output DS, and clears `data_s` from the hash. `selection-utils.ts:259`, `:263`, `:268`, with `:205`, `:219`, `:464`, `:475`. Section 2 item 12.
+- Clear diagram named only the selection message at :395. A `DataRecordSetChangeMessage(widgetId, RecordSetChangeType.Remove, [outputDS.id])` is published first at :393-394. `selection-utils.ts:393-395`. Section 2 item 13.
+- Clear diagram showed only the destroy option. When `destroyOutputDataSources` is false, `outputDS.clearSourceRecords()` runs. `selection-utils.ts:422-425`. Section 2 item 15.
+- Entry table: the Query-results-loaded caller passes `alsoPublishToOutputDS = false`, `useGraphicsLayer = true`, `skipOriginDSSelection = true` unconditionally; the spatial note had implied the skip was specific to spatial. `widgets/query-simple/src/runtime/query-result.tsx:598-608`. Section 2 item 25.
+- Entry table: the row-click caller passes `alsoPublishToOutputDS = true`, `useGraphicsLayer = false`, `skipOriginDSSelection = !graphicsLayer`. `query-result.tsx:1049-1050`. Section 2 item 26.
+- Entry table: the spatial caller is gated on `recordsToDisplay.length > 0 && graphicsLayer && mapView`, and :1259-1261 then calls `outputDS.selectRecordsByIds()` again with `r.getId()` values without `String()` coercion. `widgets/query-simple/src/runtime/query-task.tsx:1230`, `:1259-1261`. Section 2 item 27.
+- Entry table: the Clear-results caller passes `useGraphicsLayer: false` and `onDestroyGraphicsLayer: undefined`, so the graphics-layer branch of `clearAllSelectionsForWidget` does not run on that entry. `widgets/query-simple/src/runtime/query-clear-handler.ts:280-290`. Section 2 item 28.
+- Flash diagram listed only the widgetId filter. The listener also returns early when `widgetConfigManager.getFlashOnMapIdentify(widgetId)` is false, wraps the DOM work in `requestAnimationFrame`, and observes at threshold 0.5. `query-result.tsx:243`, `:248`, `:267`. Section 2 item 30.
+- Flash diagram implied the creator always dispatches. When the composite key is not in the widget's record registry the creator returns a fallback div and no event is dispatched. `widgets/query-simple/src/runtime/result-feature-layer-popup.ts:191-205`. Section 2 item 31.
+
+Left as-is: section 1 rows L28, L140-143, L167, L172, L176-L185 are stale line numbers only (function bodies unchanged); rows L84 and L154-156 were marked could not locate, not drift.
+
+## Files on this path (review index, regenerated 2026-09-12 from flow-drift/FLOW-05.md section 5)
+
+Regenerated for the 2026-09 AI code review from the files the drift-verification agent actually followed into while checking this document against head c9ab15d (its report, section 5, "followed into" and "reached that the index lacks" lists; entries the agent marked never reached are excluded). The earlier r028.161 index was built by an import-hop grep and over-named files. A file listed here was read on this path; it is not a claim that a walk sheet has covered it.
+
+| File | Lines |
+|---|---|
+| `widgets/query-simple/src/runtime/graphics-cleanup-utils.ts` | 284 |
+| `widgets/query-simple/src/runtime/graphics-layer-utils.ts` | 572 |
+| `widgets/query-simple/src/runtime/graphics-state-manager.ts` | 106 |
+| `widgets/query-simple/src/runtime/hash-utils.ts` | 221 |
+| `widgets/query-simple/src/runtime/managers/event-manager.ts` | 222 |
+| `widgets/query-simple/src/runtime/managers/selection-restoration-manager.ts` | 608 |
+| `widgets/query-simple/src/runtime/query-clear-handler.ts` | 327 |
+| `widgets/query-simple/src/runtime/query-execution-handler.ts` | 1102 |
+| `widgets/query-simple/src/runtime/query-result-item.tsx` | 1206 |
+| `widgets/query-simple/src/runtime/query-result.tsx` | 1394 |
+| `widgets/query-simple/src/runtime/query-submit-handler.ts` | 351 |
+| `widgets/query-simple/src/runtime/query-task-form.tsx` | 1510 |
+| `widgets/query-simple/src/runtime/query-task.tsx` | 1999 |
+| `widgets/query-simple/src/runtime/record-removal-handler.ts` | 597 |
+| `widgets/query-simple/src/runtime/result-feature-layer-popup.ts` | 318 |
+| `widgets/query-simple/src/runtime/results-management-utils.ts` | 570 |
+| `widgets/query-simple/src/runtime/selection-utils.ts` | 521 |
+| `widgets/query-simple/src/runtime/simple-list.tsx` | 426 |
+| `widgets/query-simple/src/runtime/widget.tsx` | 1716 |
+| `widgets/query-simple/tests/selection-utils.test.ts` | 254 |
+| `widgets/shared-code/mapsimple-common.ts` | 23 |
+| `widgets/shared-code/mapsimple-common/debug-logger.ts` | 245 |
+| `widgets/shared-code/mapsimple-common/global-handle-manager.ts` | 307 |
+| `widgets/shared-code/mapsimple-common/widget-config-manager.ts` | 474 |

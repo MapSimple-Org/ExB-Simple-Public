@@ -1,3 +1,4 @@
+// AI-ASSESS R1 c8a281d deep-read AC 2026-09-13 (baseline, not approval)
 /**
  * direct-query.ts - Direct JS API Query Bypass
  *
@@ -151,11 +152,11 @@ export async function executeDirectQuery (
   const featureSet = await featureLayer.queryFeatures(query)
   const fetchTime = Math.round(performance.now() - startTime)
 
-  // Set layer reference on each graphic so popup-render-pool and feature-info
-  // can resolve the source FeatureLayer downstream. JSAPI 5.0 removed both
-  // Graphic.sourceLayer and FeatureLayer.associatedLayer; Graphic.layer is
-  // still present (typed as Layer | Sublayer | ...). Stamp the calling
-  // featureLayer directly — it's the layer we just queried.
+  // Set layer reference on each graphic so feature-info and
+  // result-feature-layer-popup can resolve the source FeatureLayer downstream.
+  // JSAPI 5.0 removed both Graphic.sourceLayer and FeatureLayer.associatedLayer;
+  // Graphic.layer is still present (typed as Layer | Sublayer | ...). Stamp the
+  // calling featureLayer directly, it is the layer we just queried.
   featureSet.features.forEach(graphic => {
     graphic.layer = featureLayer
   })

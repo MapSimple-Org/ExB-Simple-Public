@@ -7,6 +7,194 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 > **Archive**: For releases r001-r021, see [CHANGELOG_ARCHIVE_r001-r021.md](docs/archive/CHANGELOG_ARCHIVE_r001-r021.md)
 
+## [1.20.0-r028.174] - 2026-12-07 - Text case help text wording
+
+### Changed
+- `textCaseModeHelp` said the check's note "appears below". The note sits above the help paragraph, so it now says "appears above". Seen by Adam in the builder at r028.173.
+
+### Files touched
+- `src/setting/translations/default.ts`, `src/version.ts`
+
+---
+
+## [1.20.0-r028.173] - 2026-12-07 - Typeahead list position in a floating panel
+
+Bug record: `docs/bugs/BUG-SUGGEST-POSITION-001.md`. Found by Adam in app 9 while testing r028.172. Older than this branch: the two files were last changed at r028.071.
+
+### Fixed
+- **The typeahead list appeared below and to the right of its text box when the widget was in a floating panel** (a widget opened from a controller). The panel is moved with a CSS transform, which makes `position: fixed` measure from the panel instead of the screen, so the list was offset by the panel's position. Measured in app 9: box bottom at 511 px, list at 642 px, panel transform (69, 130). On desktop the list now takes the same Popper path mobile uses whenever the text box has a transformed, perspective or filtered ancestor. With no such ancestor the desktop path is unchanged. Measured after: list flush under the box, lined up with its left edge.
+- **Typing in a second text box of the same filter opened the first box's list.** Typeahead serves the first typed (free-form) clause only. Input from any other text box used to query the first clause's field, show the list under the first box, and write a pick into the first box. That input is now ignored (`input-ignored-not-target` on the `SUGGEST` tag). The second box has no typeahead, as designed; typeahead on every box would be a new feature.
+
+### Changed
+- `popover-position` log gains `path` (`popper` or `fixed`) and `fixedTrap` (the ancestor that traps `position: fixed`, or null).
+
+### Tests
+- No new tests. The position is layout (measured headless in app 9, before and after). The second-box guard has no Jest test yet. Full suite unchanged: 53 suites, 1843 tests, passing.
+
+### Files touched
+- `src/runtime/SuggestPopover.tsx`, `src/runtime/useSuggest.ts`, `src/version.ts`
+
+---
+
+## [1.20.0-r028.172] - 2026-12-07 - Text case warning restyled
+
+### Fixed
+- The r028.171 warning under "Text case of the data" was yellow text on a yellow box in the builder's dark theme (the theme's "dark warning" color is light there). A warning now keeps the panel's own text color and has a yellow bar on its left, with no fill. The warning rows in Check all queries match. Seen by Adam in the builder at r028.171; the new style has not been confirmed in the builder yet.
+
+### Files touched
+- `src/setting/text-case-advice.tsx`, `src/setting/text-case-check-all.tsx`, `src/version.ts`
+
+---
+
+## [1.20.0-r028.171] - 2026-12-07 - Text case check in settings
+
+Brief and review: `docs/specs/TEXT_CASE_DETECTION_BRIEF.md`, `docs/specs/TEXT_CASE_DETECTION_BRIEF-CRR.md`. Builds on r028.170 and ships with it as one release. Settings only: the live app is unchanged. QuerySimple only: FeedSimple, HelperSimple and shared-code are unchanged. Not yet seen running in the builder; the manual pass (M-D1 to M-D10 in the brief) is pending.
+
+### Release notes (these must appear in the public release doc)
+- **Settings now looks at the data and says whether a query's text case mode fits.** When a query's Attribute filter is opened, the fields the mode affects are checked once, with no click. A warning, a suggestion, or nothing appears under the "Text case of the data" dropdown. This replaces the r028.170 note that nothing checks existing queries automatically.
+- **A new "Text case check" section in the widget's settings** shows how many queries have no saved mode and run as All uppercase, and has a "Check all queries" action that lists a result for every query with a filter.
+- **Nothing is saved without a click.** Only a switch button, or the dropdown, writes a mode. Opening a query or running a check changes nothing.
+- **The live app is unchanged.** No request, no notice, no change in what a search sends.
+- **A count of 0 means "this mode finds every value on this layer", not "the values are stored in that case".** A server that ignores letter case answers 0 to both counts, so the check can suggest All uppercase on mixed-case data there. On such a server the suggestion is correct: the search finds every value.
+
+### Added
+- **The check.** Per field it asks the layer for the count of `F <> UPPER(F)` and of `F <> LOWER(F)`, and for `F IS NOT NULL` only when both are 0. Counts run against the whole layer (`QueryScope.InAllData`), not the filtered data source, with a 10 second timeout. Counts are remembered per layer and clause for the settings session and shared between the per-query check and Check all.
+- **Which fields are checked.** String fields used in "is", "starts with", "ends with" or "contains" clauses that are not marked case sensitive. Fields used only with "is any of", "is not" or "does not contain" are not checked, because the mode does not change those clauses.
+- **What the author sees under the dropdown.**
+  - Nothing, when the mode finds every value and no faster mode would.
+  - A warning naming the fields, with a "Switch to Mixed case" button, when the mode would miss values. Mixed is always the offer.
+  - A suggestion, "Searches in All uppercase will find every value." with "Switch to All uppercase" (or lowercase), when the mode is Mixed and a faster mode is safe.
+  - "Could not check the data. The setting above is unchanged." when a request fails, a field name is not usable, the check times out, or there is no data source. Any one field failing fails the whole query.
+  - "Nothing to check." with a reason: the layer is not case sensitive, the filter has no field the mode affects, or the fields hold no values. If the layer does not say whether it is case sensitive, it is checked anyway.
+- **Detect button** under the dropdown. It forgets the remembered counts for the query's layer and asks again. The check otherwise runs again only when the query's data source or checked fields change.
+- **Widget-level "Text case check" section**, above the data source rebinding tool.
+  - The line "N of your queries have no saved text case mode and run as All uppercase." (one query: "has ... runs"), shown when N is above 0.
+  - "Check all queries": checks each query that has a filter, one at a time, with progress ("Checked 5 of 25") and Cancel. Lists a result per query and writes nothing. Each warning and suggestion row has its own switch button. One button, "Switch N queries to Mixed case", sets Mixed on the queries with a warning in one config update. A query edited after it was checked is skipped ("Changed since it was checked. Check again.").
+- **New files.** `src/runtime/field-name.ts` (`isValidFieldName`), `src/runtime/text-case-detect.ts` (pure: clause building, verdicts, advice, count cache, bulk helpers), `src/setting/text-case-count.ts` (`createLayerCountFn`), `src/setting/text-case-check.ts` (runs a check for the panels), `src/setting/text-case-advice.tsx` (the note, Detect and switch under the dropdown), `src/setting/text-case-check-all.tsx` (the widget-level section).
+- **New strings** (all keys start with `textCase`, swept against the framework's keys): `textCaseDetect`, `textCaseDetectLabel`, `textCaseAdviceChecking`, `textCaseAdviceWarning`, `textCaseAdviceSuggestUpper`, `textCaseAdviceSuggestLower`, `textCaseAdviceCouldNotCheck`, `textCaseAdviceNothingNotCaseSensitive`, `textCaseAdviceNothingNoFields`, `textCaseAdviceNothingNoValues`, `textCaseSwitchToMixed`, `textCaseSwitchToUpper`, `textCaseSwitchToLower`, `textCaseNameMixed`, `textCaseNameUpper`, `textCaseNameLower`, `textCaseCheckAllTitle`, `textCaseNoSavedModeCount`, `textCaseCheckAll`, `textCaseCheckAllCancel`, `textCaseCheckAllProgress`, `textCaseCheckAllCancelled`, `textCaseCheckAllDone`, `textCaseCheckAllFine`, `textCaseCheckAllChanged`, `textCaseCheckAllWarningTag`, `textCaseCheckAllSwitchN`, `textCaseCheckAllSwitched`, `textCaseCheckAllSwitchedSkipped`.
+- **Logs**, on the existing `TASK` tag (needs `?debug=TASK`): `text-case-detect-start` (`configId`, `fields`, `trigger`: `open`, `detect-button` or `check-all`), `text-case-detect-result` (`configId`, `status`, `fits`, `fields`, `ms`, `cacheHits`, `reason` when present), `text-case-detect-discarded` (`configId`, `reason: 'stale'`), `text-case-check-all-start` (`widgetId`, `total`), `text-case-check-all-done` (`widgetId`, `checked`, `warnings`, `suggestions`, `couldNotCheck`, `cancelled`). `text-case-mode-set` gains the reasons `advice` and `check-all`.
+
+### Changed
+- `textCaseModeHelp` gained one sentence: the data is checked when the filter is opened and a note appears below if another choice fits better.
+- `isValidFieldName` moved from `suggest-utils.ts` to `src/runtime/field-name.ts`. `suggest-utils.ts` re-exports it, so it is one function with one definition.
+- `attribute-filter.tsx` mounts the advice under the dropdown. `setting.tsx` mounts Check all above the rebinding tool. `query-item-builders.ts` accepts the two new reasons.
+
+### Security
+- The count clauses are the second place the widget builds a clause without Experience Builder's SQL builder (the first is the typeahead in `suggest-utils.ts`). They contain a field name that passed `isValidFieldName` and never a user value. A name that fails validation fails the check with no request sent.
+- **Recorded exception to Config/Runtime Separation** (brief, ruling F8): QuerySimple's settings may make read-only count requests against a query's layer, for the text case check only. No other data request from settings, and nothing in the live app. Written into `CLAUDE.md` and `docs/public/CLAUDE.md`.
+
+### Known limits
+- Live-app checking stays out (ruling E1). An existing app on mixed-case data stays wrong until an author opens settings. That is the remaining part of TODO #49.
+- A count of 0 cannot tell "stored in that case" from "the server ignores case". See the release notes.
+
+### Tests
+- New, authored cold-room from the brief by a separate agent, never from the implementation: `text-case-detect.test.ts` (TD-01 to TD-44), `text-case-count.test.ts` (TD-50 to TD-53), `field-name.test.ts` (TD-60, TD-61). They were run before any code and failed as expected.
+- `text-case-settings.test.tsx` (TS-01 to TS-17) covers the two settings components from the component promises C1 to C17. The code existed before these tests, so they could not be seen failing first (brief, BF-1).
+- Layout, wording weight, focus order and the screen reader pass stay with the manual pass.
+
+## [1.20.0-r028.170] - 2026-12-07 - Text case mode per query; apostrophes in search values
+
+Brief and review: `docs/specs/TEXT_CASE_BRIEF.md`, `docs/specs/TEXT_CASE_BRIEF-CRR.md`. Bug record and evidence: `docs/bugs/BUG-TEXT-CASE-001.md`. Reported on the Esri Community thread 2026-12-02 against r028.139. An exception on the frozen 1.20 line, by Adam's ruling. QuerySimple only: FeedSimple, HelperSimple and shared-code are unchanged.
+
+### Release notes (these must appear in the public release doc)
+- **An existing app with mixed-case data stays broken after upgrading.** Each affected query has to be opened in settings and set to "Mixed case (always correct)" by its author. Nothing does this automatically. How to spot an affected query: "is" or "contains" finds nothing while "is any of" finds the record. The setting is in the query's Attribute filter section, "Text case of the data".
+- **Editing the filter fields on an existing query, changing its data source, or rebinding it sets that query to Mixed.** The author can set it back to "All uppercase (faster)" if the data is all uppercase.
+- A search value containing an apostrophe (`O'Brien`) now finds its record. It did not in any earlier release.
+
+### Fixed
+- **"Is" and "contains" returned nothing on mixed-case text behind a case-sensitive service** (BUG-TEXT-CASE-001). Experience Builder builds a case-insensitive clause as `LOWER(F) = 'value'`. QuerySimple rewrote every such clause to `F = 'VALUE'` for index use, which only matches data stored in uppercase. A query can now be set to send Experience Builder's clause untouched.
+- **A typed apostrophe was escaped twice.** `sanitizeQueryInput` doubled it and Experience Builder's SQL builder doubled it again, so `o'brien` reached the service as `'o''''brien'` and never matched, in any mode. The widget no longer doubles it; Experience Builder escapes it once. This applies to typed values, "is any of" picks, typeahead picks, and hash and query-string deep links, which all pass through the same call.
+- **The rewrite mishandled apostrophes and quoted text.** `'o''brien'` became `'O''brien'` (only the part before the apostrophe was uppercased), and a typed value that happened to contain text shaped like `lower(...) = '` was itself rewritten. The rewrite now walks the clause and skips quoted text.
+
+### Added
+- **`textCaseMode` on each query**: `mixed`, `upper` or `lower` (`TextCaseMode` in `config.ts`).
+  - `mixed` sends Experience Builder's clause untouched. Always correct. About 80 ms slower per search than the bare field on a 637,000-row non-hosted layer (measured, a lower bound).
+  - `upper` and `lower` send the bare field with the whole value cased. Faster on large layers, and correct only when every stored value is in that case.
+  - A query with no saved mode runs as `upper`, exactly as before r028.170. No existing app changes behavior or speed on upgrade.
+  - A saved value that is not one of the three runs as `upper` and logs a BUG-level line (`BUG-TEXT-CASE-INVALID-MODE`) with the query id and the bad value on every search.
+- **Settings**: a "Text case of the data" dropdown with help text in the Attribute filter section. Always shown. It has no effect on layers that are not case sensitive (ArcGIS Online hosted). Five new strings (`textCaseMode`, `textCaseModeMixed`, `textCaseModeUpper`, `textCaseModeLower`, `textCaseModeHelp`), swept against the framework's keys.
+- **When a mode is written**, always as part of an author action and never on opening a query: a new query is `mixed`; changing the filter's fields sets `mixed`; picking a different data source sets `mixed` (another view of the same layer keeps the mode); a rebind sets `mixed` on every rebound query; duplicate and copy-to-widget carry the source's mode, including none.
+- `src/runtime/text-case.ts`: `resolveTextCaseMode`, `applyTextCaseMode`, `haveQueryFieldsChanged`. Pure, no framework imports.
+- `src/setting/query-item-builders.ts`: the item-building code that was inline in `query-item-main-mode.tsx`, `query-item-list.tsx` and `attribute-filter.tsx`, so the mode rule is in one tested place.
+- Logs, on the existing `TASK` tag (type `text-case` in the console's Filter box): `text-case-applied` on each attribute search (`configId`, `mode`, `source`, `original`, `sent`, `changed`) and `text-case-mode-set` when settings write a mode (`configId`, `mode`, `reason`).
+
+### Changed
+- `generateQueryParams` applies the query's mode in place of the unconditional "Universal SQL Optimizer" of r017.39. `sql-optimized` is still logged whenever the clause sent differs from Experience Builder's.
+- `sanitizeQueryInput` returns the trimmed value and no longer doubles apostrophes. It still returns null for empty, whitespace-only and non-string input.
+- `applyRebinding` sets `textCaseMode: 'mixed'` on each item it rebinds.
+- Unchanged by design: `IN`, `NOT IN`, `<>` and `NOT LIKE` clauses stay as Experience Builder built them in every mode, so "is any of", "is not" and "does not contain" are always correct and get no speed-up from `upper` or `lower`. The typeahead's own lookup and its own escaping are unchanged.
+- `CLAUDE.md` and `docs/public/CLAUDE.md`: under SQL performance, "Normalizing Input" is replaced by three rules: SARGable Queries (with the measured cost), Text Case Mode, and Quote Escaping.
+- README and Feature List: the "93%" and "21s to 1.4s" figures are no longer attached to text case mode. They are stated only as the December 2025 r017.39 measurement, which bundled three changes. Text case mode is described by its own measurement (about 80 ms, a floor).
+
+### Where the injection protection lives
+- `sanitizeQueryInput` and `sanitizeSqlExpression` only trim. They do not escape apostrophes. On the search paths the protection is Experience Builder's SQL builder, which escapes each value once and keeps it inside one quoted literal. Both functions now carry a comment saying so, and the same statement is in the Development Guide, Architecture, FLOW-02 and the README. Any new path that builds a clause without that builder must escape for itself, as the typeahead lookups do.
+- Every call site of the two functions was listed and traced (brief, "Call sites of the two sanitize functions"): one call each, all in QuerySimple, all ending in that builder. None in HelperSimple, FeedSimple or shared-code.
+- **Upgrade tripwire**: the Development Guide now has a required first step for any new Experience Builder version: run TC-64 and TC-64a (171 tests) against the new version's builder; any failure is a release blocker.
+
+### Known limits
+- In `upper` and `lower` the value is cased by JavaScript, which differs from some databases for a few characters (German sharp s, Turkish dotless i). `mixed` is unaffected.
+- Nothing detects how data is stored. The author chooses. Detection, a Detect button and a settings notice are TODO #49.
+
+### Tests
+- New, authored cold-room from the brief by a separate agent, never from the implementation: `text-case.test.ts`, `text-case-query-params.test.ts`, `query-item-builders.test.ts`, `text-case-rebind-copy.test.ts`, `query-value-escaping.test.ts`. The last runs Experience Builder's real SQL builder. The new tests were run before the code change and failed as expected; the 171 injection-guard tests (TC-64 and TC-64a) passed before the apostrophe fix and after it.
+- The four existing optimizer tests in `query-utils.test.ts` are unmodified and pass: they are the proof that a query with no saved mode behaves as before.
+- **Removed by ruling**, three tests in `query-utils.test.ts` that asserted the doubled apostrophe and could not pass again: "should escape single quotes to prevent basic SQL injection", "should sanitize a simple string part", "should sanitize a Value List (array of objects) part". What each asserted and the tests that replace it are recorded in the brief.
+- Two cold-room assertions (TC-42) were written from a loose sentence in the brief and failed against unchanged behavior. The brief was corrected and the test author revised them. The code was not changed for them.
+- `query-task-form-submit.test.tsx` (TC-70) mounts the search form and presses Search: the one call site of `sanitizeSqlExpression` was not reached by any test before.
+- Full suite: 49 suites, 1562 tests, all passing (was 43 suites, 1025 tests).
+
+## [1.20.0-r028.169 / FS 1.20.0-r005.026] - 2026-11-14 - Short IDs match ignoring letter case
+
+Brief and review: `docs/specs/SHORTID_CASE_BRIEF.md`, `docs/specs/SHORTID_CASE_BRIEF-CRR.md`. Closes the "Short ID matching is case-sensitive" decision under TODO #35.
+
+### Fixed
+- `#PIN=123`, `#Pin=123`, and `?PIN=123` now run the query whose Short ID is `pin`. Before, only the exact spelling matched and any other case was silently ignored, in both the hash and the query string, in QuerySimple and in HelperSimple. The value is passed through exactly as typed; only the parameter name ignores case.
+- Hash consumption (switching to Add or Remove mode) removes the parameter whatever its case, and removes every case variant.
+
+### Changed
+- **One place decides a Short ID match.** New `shared-code/mapsimple-common/short-id-utils.ts`: `doesShortIdMatch`, `findShortIdParamKeys`, `isDuplicateShortId`. Both sides are lowercased with `toLowerCase` (not locale-aware) and compared. Used by `url-consumption-manager.ts`, HelperSimple `checkUrlParameters`, `hash-utils.ts`, `query-task-list.tsx`, `query-task-list-inline.tsx`, and QuerySimple `widget.tsx`. Downstream code still receives the configured spelling, so query selection and the HelperSimple / QuerySimple executed-hash dedupe are unchanged.
+- **Record removal cleans the hash for every configured Short ID.** `removeRecordIdFromHashParams(dataId, shortIds)` now takes the widget's configured Short IDs (read through `widgetConfigManager.getQueryItems`). It used a fixed, case-sensitive list (`id`, `pin`, `major`, `parcel`, `shortId`), which skipped any other Short ID and could edit a parameter the widget does not own. Behavior change: unconfigured `id`, `parcel`, or `shortId` parameters are no longer touched.
+- New `removeShortIdHashParam(shortId)` in `hash-utils.ts`. `removeHashParam(key)` is unchanged and stays exact-case for non-Short-ID keys.
+- When two keys in the URL match one Short ID (`#pin=1&PIN=2`), the first in URL order supplies the value.
+- Logs: `url-param-detected` (QS, `HASH`) and `helpersimple-checkurl-shortid-match-detected` (HS, `HASH-EXEC`) carry `urlKey` next to `shortId`; the removal logs carry `removedKeys`.
+
+### Added
+- Settings: the Short ID field warns when the value duplicates another query's Short ID in the same widget, ignoring case. The warning does not block saving. New string `shortIdDuplicateWarning`.
+
+### Removed
+- `UrlConsumptionManager.removeHashParameter`. It had no caller.
+
+### Ruling revised (R9)
+The brief's R9 said to import the function by direct file path so no test mock needed editing. That was replaced: the functions are exported from the existing shared-code barrel (`mapsimple-common.ts`) like every other shared utility. Reason: Experience Builder only builds the `.ts` files at the root of `shared-code/` as loadable modules (`webpack-extensions.common.js:1101-1115`), and every `widgets/shared-code...` import is treated as one of those modules, so a deep import would point at a module that is never built.
+
+### Tests
+- New, authored cold-room from the brief by a separate agent: `shared-code/mapsimple-common/tests/short-id-utils.test.ts`, `query-simple/tests/hash-utils-shortid.test.ts`, `query-simple/tests/url-consumption-manager.test.ts`, `helper-simple/tests/shortid-case.test.tsx` (169 tests).
+- Existing test mocks edited, one addition each, no assertion changed: the mocked shared-code barrel is handed the real short-id functions (`...jest.requireActual('widgets/shared-code/mapsimple-common/short-id-utils')`) in `helper-simple/tests/widget.test.tsx`, `query-simple/tests/widget.test.tsx`, and `query-simple/tests/query-result.test.tsx`. The other 11 test files that mock the barrel were not edited.
+- Full suite: 43 suites, 1025 tests, all passing (was 39 suites, 856 tests).
+
+## [1.20.0-r028.168] - 2026-09-14 - Doc-comment fix: stale geometryEngine reference in geometry-from-draw.tsx
+
+Found during the DEEP-05 review. Dropped a stale commented-out geometryEngine API-reference URL that the buffer code path does not use, and replaced it with an accurate note of the three-case buffer fork: geographic non-WGS84 round-trips the portal geometry service, while WGS84/Web Mercator (geodesicBufferOperator) and other projected SRs (bufferOperator) buffer client-side via the operator modules that replace geometryEngine in JSAPI 5. Comment only, no behavior change. query-simple only.
+
+## [1.20.0-r028.167] - 2026-09-13 - AI code review: DEEP-04 (SQL) stamp pass
+
+Review sign-off comments added to source files. No behavior change, comments only.
+
+## [1.20.0-r028.166] - 2026-09-13 - AI code review: DEEP-03 (link path and the HTML sinks) stamp pass
+
+Review sign-off comments added to source files. No behavior change, comments only.
+
+## [1.20.0-r028.165 / FS 1.20.0-r005.025] - 2026-09-13 - AI code review: DEEP-02 (shared security) stamp pass
+
+Review sign-off comments added to source files. No behavior change, comments only.
+
+## [1.20.0-r028.161 through r028.164] - 2026-09-12/13 - AI code review (assessment mode): pre-baseline scope reductions and DEEP-01 stamp pass
+
+Grouped entry for the version bumps made during AI Code Review #1 (QuerySimple family, assessment mode). Full detail is in `version.ts` PRIOR chain and `.review/2026-09-12/REVIEW-query-simple.md`.
+
+- **r028.161 / r028.162 / r028.163** — pre-baseline dead-code and dead-config removals, each verified unreachable across query-simple, helper-simple, and feed-simple (r028.163 by compiler-backed reference counts). No behavior change. See `.review/2026-09-12/dead-code-finding.md` and `dead-candidates-ast.md`.
+- **r028.164** — DEEP-01 (buffer) stamp pass: assessment sign-off comments (tag A) on the ten DEEP-01 files. Reviewer-found during the walk (RF-01 / TODO #46): a negative buffer distance is an inward buffer and a legitimate selection geometry for a polygon, but it is dropped at the Search-time gate (`SpatialTabContent.tsx`) and the server guard (`execute-spatial-query.ts`). Inline notes added there and at `use-buffer-preview.ts`: allow a negative distance for polygon inputs and validate the returned polygon has positive area before applying the spatial operation. Fix deferred, logged as TODO #46. Comments only, no behavior change.
+
 ## [1.20.0-r028.160 / FS 1.20.0-r005.024] - 2026-09-09 - Test launch configs: one command, no edits to Esri files
 
 ### Context

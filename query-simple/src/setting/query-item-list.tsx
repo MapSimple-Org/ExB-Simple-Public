@@ -10,6 +10,7 @@ import { DataSourceTip } from 'widgets/shared-code/mapsimple-common'
 import { widgetSettingDataMap } from './setting-config'
 import { QueryItemSetting } from './query-item-setting'
 import { buildQueryCopyPayload } from './query-copy-utils'
+import { buildDuplicateQueryItem } from './query-item-builders'
 
 const { iconMap, iconPropMap } = widgetSettingDataMap
 
@@ -89,14 +90,8 @@ export function QueryItemList (props: Props) {
     const queryToDuplicate = queryItems[index]
     const newConfigId = `${Math.random()}`.slice(2)
     
-    const duplicatedQuery = Immutable({
-      ...queryToDuplicate,
-      configId: newConfigId,
-      outputDataSourceId: `${props.widgetId}_output_${newConfigId}`,
-      name: `${queryToDuplicate.name} (Copy)`,
-      searchAlias: queryToDuplicate.searchAlias ? `${queryToDuplicate.searchAlias}_copy` : undefined,
-      shortId: queryToDuplicate.shortId ? `${queryToDuplicate.shortId}_copy` : undefined
-    })
+    // r028.170: built in query-item-builders.ts. Carries the source's textCaseMode, including none.
+    const duplicatedQuery = buildDuplicateQueryItem(queryToDuplicate, props.widgetId, newConfigId)
     
     onNewQueryItemAdded(duplicatedQuery)
   }, [queryItems, props.widgetId, onNewQueryItemAdded])

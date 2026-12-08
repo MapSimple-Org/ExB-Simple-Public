@@ -1,3 +1,4 @@
+// AI-ASSESS R1 c8a281d deep-read AC 2026-09-13 (baseline, not approval)
 /** @jsx jsx */
 // This file is duplicated from '../../../../feature-info/src/runtime/components/feature-info'
 import { React, css, jsx, type DataSource, injectIntl, type IntlShape, classNames } from 'jimu-core'

@@ -1,3 +1,4 @@
+// AI-ASSESS R1 c8a281d deep-read AC 2026-09-13 (baseline, not approval)
 /** @jsx jsx */
 import { React, jsx, css, type AllWidgetProps, DataSourceManager, type FeatureLayerDataSource, type FeatureDataRecord, MessageManager, DataRecordsSelectionChangeMessage, type DataSource } from 'jimu-core'
 import { Paper, WidgetPlaceholder } from 'jimu-ui'
@@ -11,10 +12,10 @@ import { QueryTaskList } from './query-task-list'
 import { TaskListInline } from './query-task-list-inline'
 import { TaskListPopperWrapper } from './query-task-list-popper-wrapper'
 import { QueryWidgetContext } from './widget-context'
-import { createQuerySimpleDebugLogger, widgetConfigManager } from 'widgets/shared-code/mapsimple-common'
+import { createQuerySimpleDebugLogger, widgetConfigManager, doesShortIdMatch } from 'widgets/shared-code/mapsimple-common'
 import { calculateRecordsExtent } from './zoom-utils'
 import { WIDGET_VERSION } from '../version'
-import { removeHashParam } from './hash-utils'
+import { removeShortIdHashParam } from './hash-utils'
 // Managers (extracted from class component, r018–r019)
 import { UrlConsumptionManager } from './managers/url-consumption-manager'
 import { WidgetVisibilityManager } from './managers/widget-visibility-manager'
@@ -240,7 +241,7 @@ export default class Widget extends React.PureComponent<AllWidgetProps<IMConfig>
         onInitialValueFound: (value) => {
           if (value) {
             // Only update if the value or shortId has changed to avoid unnecessary re-renders
-            const willUpdate = this.state.initialQueryValue?.shortId !== value.shortId || this.state.initialQueryValue?.value !== value.value
+            const willUpdate = !doesShortIdMatch(this.state.initialQueryValue?.shortId, value.shortId) || this.state.initialQueryValue?.value !== value.value
             
             debugLogger.log('HASH-EXEC', {
               event: 'querysimple-oninitialvaluefound-will-update',
@@ -1254,9 +1255,10 @@ export default class Widget extends React.PureComponent<AllWidgetProps<IMConfig>
   private removeHashParameter = (shortId: string) => {
     if (!shortId) return
 
-    if (removeHashParam(shortId)) {
+    // r028.169: removes the parameter whatever its case in the URL (#PIN= for shortId pin)
+    if (removeShortIdHashParam(shortId)) {
       // Clear the state so it won't trigger again
-      if (this.state.initialQueryValue?.shortId === shortId) {
+      if (doesShortIdMatch(this.state.initialQueryValue?.shortId, shortId)) {
         this.setState({ initialQueryValue: undefined })
       }
     }

@@ -6,7 +6,7 @@ import type { QueryItemType, SelectionType } from '../config'
 import { QueryTask } from './query-task'
 import { FOCUSABLE_CONTAINER_CLASS } from 'jimu-ui'
 import defaultMessages from './translations/default'
-import { createQuerySimpleDebugLogger } from 'widgets/shared-code/mapsimple-common'
+import { createQuerySimpleDebugLogger, doesShortIdMatch } from 'widgets/shared-code/mapsimple-common'
 import type { EventManager } from './managers/event-manager'
 import { getClauseFieldName } from './sql-clause-utils'
 import type Extent from '@arcgis/core/geometry/Extent'
@@ -183,7 +183,7 @@ export function QueryTaskList (props: QueryTaskListProps) {
       return -1
     }
     
-    const foundIndex = sortedQueryItems.findIndex(item => item.shortId === shortId)
+    const foundIndex = sortedQueryItems.findIndex(item => doesShortIdMatch(item.shortId, shortId))
     
     debugLogger.log('HASH-FIRST-LOAD', {
       event: 'matchingQueryIndex-calculation-complete',
@@ -545,7 +545,7 @@ export function QueryTaskList (props: QueryTaskListProps) {
       
       {/* Show selected query form directly below */}
       {selectedQueryItem && (() => {
-        const willPassInitialInputValue = selectedQueryItem.shortId === effectiveInitialQueryValue?.shortId
+        const willPassInitialInputValue = doesShortIdMatch(selectedQueryItem.shortId, effectiveInitialQueryValue?.shortId)
         const initialInputValueToPass = willPassInitialInputValue ? effectiveInitialQueryValue?.value : undefined
         
         debugLogger.log('GROUP', {

@@ -1,3 +1,4 @@
+// AI-ASSESS R1 c8a281d deep-read AC 2026-09-13 (baseline, not approval)
 /**
  * suggest-utils.ts — Utilities for typeahead/suggest feature (r025.053)
  *
@@ -13,6 +14,7 @@
 import type { FeatureLayerDataSource, IMSqlExpression } from 'jimu-core'
 import type FeatureLayer from '@arcgis/core/layers/FeatureLayer'
 import { createQuerySimpleDebugLogger } from 'widgets/shared-code/mapsimple-common'
+import { isValidFieldName } from './field-name'
 
 const debugLogger = createQuerySimpleDebugLogger()
 
@@ -22,12 +24,10 @@ const debugLogger = createQuerySimpleDebugLogger()
 // before interpolating it into WHERE clauses. This is a defense-in-depth
 // guard on top of the three existing layers documented in the security
 // comments below (Esri dropdown, config.json, ArcGIS Server validation).
-const RE_VALID_FIELD_NAME = /^[A-Za-z_][\w.]*$/
-
-/** Returns true if the name is a valid SQL identifier (safe for interpolation). */
-export function isValidFieldName (name: string | null | undefined): boolean {
-  return !!name && RE_VALID_FIELD_NAME.test(name)
-}
+//
+// r028.171: the predicate itself lives in field-name.ts so the text case check
+// (text-case-detect.ts) uses the same one. Re-exported here for existing imports.
+export { isValidFieldName }
 
 // ============================================================================
 // Types

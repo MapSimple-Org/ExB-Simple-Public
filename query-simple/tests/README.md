@@ -9,12 +9,12 @@ Test folders in this package:
 
 | Folder | Suites |
 |---|---|
-| `query-simple/tests/` | 28 |
-| `helper-simple/tests/` | 2 |
+| `query-simple/tests/` | 40 |
+| `helper-simple/tests/` | 3 |
 | `feed-simple/tests/` | 4 |
-| `shared-code/mapsimple-common/tests/` | 5 |
+| `shared-code/mapsimple-common/tests/` | 6 |
 
-Expected result on ArcGIS Experience Builder 1.20 Developer Edition: **39 suites, 856 tests, all
+Expected result on ArcGIS Experience Builder 1.20 Developer Edition: **53 suites, 1843 tests, all
 passing.** The tests run inside the Experience Builder client, using Esri's own Jest setup, because
 the widgets import framework modules (`jimu-core`, `jimu-ui`, `jimu-arcgis`) that only resolve
 there.

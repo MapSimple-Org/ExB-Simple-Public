@@ -1,3 +1,4 @@
+// AI-ASSESS R1 c8a281d deep-read AC 2026-09-13 (baseline, not approval)
 /**
  * useBufferPreview — Real-time geodesic buffer preview on the map.
  *
@@ -278,6 +279,10 @@ export function useBufferPreview (options: UseBufferPreviewOptions): Geometry | 
       layer.add(graphic)
       graphicRef.current = graphic
       graphicsStateManager.setLastBufferGraphic(widgetId, graphic)
+      // TODO #46: a negative (inward) buffer is computed here for polygons and is a valid
+      // selection geometry. When the negative-buffer path is enabled at search time, validate
+      // combinedBuffer is non-empty (positive area) before exposing it - a large inward buffer
+      // on a small polygon collapses to empty and must not become a selection. See TODO.md #46.
       setBufferedGeometry(combinedBuffer)
 
       // r025.066: Auto-enable parent GroupLayer visibility when buffer is drawn

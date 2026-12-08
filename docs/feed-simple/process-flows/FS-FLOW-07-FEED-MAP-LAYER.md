@@ -10,6 +10,11 @@ and CustomContent popup rendering.
 - `feed-simple/src/runtime/widget.tsx` -- layer lifecycle orchestration (1612 lines)
 - `feed-simple/src/utils/feed-layer-manager.ts` -- layer creation, sync, destroy, popups, navigation (800 lines)
 
+Line references in this doc predate the current file sizes (r003.005 era; the
+files are now 1654 and 760 lines respectively) and are not renumbered here.
+Function names and behavior are the durable anchors; see the corrections
+section at the end for the specific behavioral fixes verified 2026-09-12.
+
 ---
 
 ## Configuration Requirements
@@ -62,7 +67,8 @@ state was committed.
       +-- Build field mapping                    :101
       |   buildFieldMapping(fieldNames)
       |   original.key -> sanitized_key
-      |   (dots, @, [] replaced with _)
+      |   (dots and `[` replaced with `_`, `@` with `_at_`,
+      |    `]` removed; see Field Name Sanitization below)
       |   Cached by fieldNames reference (r003.005)
       |
       +-- Define FeatureLayer fields             :110-121
@@ -261,7 +267,7 @@ opens and native map clicks.
       |   'pan':  mapView.goTo({ center: point })
       |   'select': skip navigation
       |
-      +-- Popup (always)                         :762-783
+      +-- Popup (only when the 100 m queryFeatures returns features, feed-layer-manager.ts:732-742)                         :762-783
       |   Lazy-init popup if needed
       |   Query feed layer for nearby feature
       |   applyMobilePopupBehavior()             :781
@@ -372,15 +378,53 @@ when field names haven't changed (r003.005).
 
 ## Mobile Popup Behavior
 
-`getMobilePopupParams()` (widget.tsx:1047) extracts mobile popup config
-into a plain object shared by all map navigation paths (card click,
-toolbar zoom/pan, spatial join identify). This avoids passing the full
-`IMConfig` to map-interaction utilities.
+`getMobilePopupParams()` (widget.tsx:1088) extracts the four mobile popup
+config values into a plain object. It is spread into the `identifyFeatureOnMap`
+params on the two spatial-join identify calls only (widget.tsx:997 and :1136).
+The Feed Map Layer paths (card click at widget.tsx:957 and toolbar zoom/pan at
+widget.tsx:1109) pass the full `IMConfig` to `navigateToFeedPoint`, which
+forwards `config` to `applyMobilePopupBehavior` (feed-layer-manager.ts:741).
 
-`applyMobilePopupBehavior()` (feed-layer-manager.ts:665) sets dock
-position, hides the action bar, and manages collapsed state based on
-viewport width vs `MOBILE_BREAKPOINT_PX`.
+`applyMobilePopupBehavior()` lives in shared code
+(`shared-code/mapsimple-common/mobile-popup-behavior.ts:33`, imported at
+feed-layer-manager.ts:24). It sets dock position (mobile-popup-behavior.ts:40-53)
+and hides the action bar (mobile-popup-behavior.ts:56-66) based on
+`mapView.width` vs `MOBILE_BREAKPOINT_PX`. It does not set collapsed state
+(comment at mobile-popup-behavior.ts:30-31). Collapsed state is added to the
+`popup.open()` options by `buildPopupOpenOptions()`
+(feed-layer-manager.ts:664-675) when `mobilePopupCollapsed` is set and the
+viewport is at or below the breakpoint (:671).
 
 ---
 
-*Last updated: r003.005 (2026-03-16)*
+*Last updated: r003.005 (2026-03-16); drift corrections 2026-09-12 (review), no code change*
+
+## Corrections applied 2026-09-12 (flow drift verification)
+
+Source: `.review/2026-09-12/flow-drift/FS-FLOW-07.md`. Anchors are path:line at
+c8a281d (working tree identical for these files). Line-offset-only rows from
+that report are covered by the note under Key files and were not renumbered.
+
+- Layer Creation, field mapping step (report row L62-66). Doc said dots, `@`,
+  and `[]` are replaced with `_`. Code: `sanitizeFieldName` replaces `@` with
+  `_at_`, `.` and `[` with `_`, and `]` with the empty string
+  (`widgets/feed-simple/src/utils/feed-layer-manager.ts:48-54`). The regex list
+  under Field Name Sanitization already matched; the summary line did not.
+- Mobile Popup Behavior, first paragraph (report row L375-378). Doc said
+  `getMobilePopupParams()` is shared by card click, toolbar zoom/pan, and spatial
+  join identify. Code: it is defined at
+  `widgets/feed-simple/src/runtime/widget.tsx:1088` and spread only into the two
+  `identifyFeatureOnMap` calls (`widget.tsx:997`, `widget.tsx:1136`). The feed
+  layer paths call `navigateToFeedPoint(this.mapView, item, this.props.config,
+  mode)` (`widget.tsx:957`, `widget.tsx:1109`), and that function passes
+  `config` to `applyMobilePopupBehavior` (`feed-layer-manager.ts:741`).
+- Mobile Popup Behavior, second paragraph (report row L380-382). Doc placed
+  `applyMobilePopupBehavior()` at feed-layer-manager.ts:665 and said it manages
+  collapsed state. Code: the function is exported from
+  `widgets/shared-code/mapsimple-common/mobile-popup-behavior.ts:33` and
+  imported at `feed-layer-manager.ts:24`; dock handling is at
+  `mobile-popup-behavior.ts:40-53`, action bar at `:56-66`, and the doc comment
+  at `:30-31` states it does not handle collapsed state. Collapsed is set by
+  `buildPopupOpenOptions` (`feed-layer-manager.ts:664-675`, condition at `:671`),
+  whose result is passed to `mapView.popup.open` at `feed-layer-manager.ts:742`.
+- Doc said the identify path opens the popup always. Code opens it only when `feedLayer.queryFeatures` (100 m, meters) returns at least one feature: `widgets/feed-simple/src/utils/feed-layer-manager.ts:732-742` at c8a281d. Drift report row L264-268. Applied 2026-09-12 20:00 on the owner's instruction after the batch pass left it as unclassified.

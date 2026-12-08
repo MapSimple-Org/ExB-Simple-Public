@@ -7,6 +7,7 @@ import { QueryTaskList } from './query-task-list'
 import { TaskListPopperWrapper } from './query-task-list-popper-wrapper'
 import { getWidgetRuntimeDataMap } from './widget-config'
 import { DEFAULT_QUERY_ITEM } from '../default-query-item'
+import { doesShortIdMatch } from 'widgets/shared-code/mapsimple-common'
 
 const { iconMap } = getWidgetRuntimeDataMap()
 
@@ -137,7 +138,7 @@ export function TaskListInline (props: QueryTaskListProps) {
               queryItem: currentItem,
               wrappedInPopper: true,
               className: 'pb-4',
-              initialInputValue: currentItem.shortId === props.initialQueryValue?.shortId ? props.initialQueryValue.value : undefined,
+              initialInputValue: doesShortIdMatch(currentItem.shortId, props.initialQueryValue?.shortId) ? props.initialQueryValue.value : undefined,
               onHashParameterUsed: props.onHashParameterUsed,
               queryItemShortId: currentItem.shortId
             } as any}

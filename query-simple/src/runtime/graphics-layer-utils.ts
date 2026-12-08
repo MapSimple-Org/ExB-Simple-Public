@@ -1,3 +1,4 @@
+// AI-ASSESS R1 c8a281d deep-read AC 2026-09-13 (baseline, not approval)
 /**
  * Utility functions for managing graphics layer highlighting in QuerySimple widget.
  * Provides highlighting that works independently of layer visibility.

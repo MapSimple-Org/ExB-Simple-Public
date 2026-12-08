@@ -1216,11 +1216,30 @@ When switching between queries (e.g., via hash params), React may re-use compone
 
 **Solution**: Always use a unique React `key` (e.g., `key={configId}`) or a `useEffect` keyed to the `configId` to manually flush and reset state during transitions.
 
-### SARGable SQL Queries
+### SARGable SQL Queries and the Text Case Mode (r028.170)
 
-Esri's default `LOWER(FIELD) = 'value'` generates non-SARGable SQL, which kills database performance on large datasets.
+Esri's default `LOWER(FIELD) = 'value'` is always correct for case-insensitive text search, but it is non-SARGable: the function on the field stops the database from using the field's index, which costs time on large non-hosted layers.
 
-**Solution**: Normalize the search input to uppercase in code and rewrite the SQL to `FIELD = 'UPPER_VALUE'`. This preserves the database's ability to use its attribute indexes.
+**Solution**: each query has an optional `textCaseMode` (`'mixed' | 'upper' | 'lower'`, `TextCaseMode` in `config.ts`) that says how its data is stored. `generateQueryParams` (`src/runtime/query-utils.ts`, around line 612) resolves the mode and applies it to the attribute where clause:
+
+- `src/runtime/text-case.ts` is the pure module (no framework imports, no logging). `resolveTextCaseMode(saved)` returns the mode and where it came from (`saved`, `default` or `invalid`). `applyTextCaseMode(where, mode)` walks the clause, skips quoted text, and rewrites only `LOWER(F) = '...'` and `LOWER(F) LIKE '...'`. `haveQueryFieldsChanged(before, after)` compares two field-name sets.
+- **mixed**: Experience Builder's clause is sent untouched. Always correct.
+- **upper** / **lower**: the bare field with the whole value cased (apostrophe escapes included). Correct only when stored values are in that case, and the index can be used.
+- **No saved mode** (any query saved before r028.170): runs as `upper`, as it always did. An invalid saved value also runs as `upper` and logs `BUG-TEXT-CASE-INVALID-MODE` on every search.
+- `IN`, `NOT IN`, `<>`, `NOT LIKE` and `N'...'` literals stay wrapped in every mode.
+
+**Settings side**: `src/setting/query-item-builders.ts` holds the pure item builders (`createNewQueryItem`, `rebuildQueryItemForNewDataSource`, `retargetQueryItemToSameMainDataSource`, `buildDuplicateQueryItem`, `buildItemForSqlExpressionChange`) and `logTextCaseModeSet`. The rule for when a mode is written: only on an author action, never on opening a query. A new query gets `mixed`. Changing the set of filter fields gets `mixed`. Picking a different data source gets `mixed` (another view of the same layer keeps the mode). Rebinding (`rebind-utils.ts` `applyRebinding`) sets every rebound query to `mixed`. Duplicate and copy-to-widget carry the source's mode, including none. The "Text case of the data" dropdown in `attribute-filter.tsx` writes the author's pick; for a query with no saved mode it shows Uppercase without saving.
+
+**Input escaping and where the injection protection lives**: `sanitizeQueryInput` and `sanitizeSqlExpression` trim values and do nothing else. They do NOT escape apostrophes (r028.170). On the search paths (typed text, pick lists, typeahead picks, deep links), injection protection comes from Experience Builder's SQL builder, `dataSourceUtils.getArcGISSQL`, which escapes each value once and keeps it inside one quoted literal. Any new path that builds a where clause without that builder must escape quotes for itself, as the typeahead lookups do in `suggest-utils.ts`. The text case check's count requests (r028.171) are a second such path; they place a validated field name and no value. The typeahead does not use the text case mode. Tests TC-64 and TC-64a prove the protection against the real builder and are the first thing to run after an Experience Builder upgrade.
+
+Logging, all on the `TASK` tag: `text-case-applied`, `sql-optimized` (only when the clause changed), `text-case-mode-set` (reasons include `advice` and `check-all` since r028.171).
+
+**Text case check in settings (r028.171)**: settings looks at the data and advises whether the mode fits. It writes nothing; only a switch button or the dropdown writes a mode. The live app is unchanged. Design and rulings: `docs/specs/TEXT_CASE_DETECTION_BRIEF.md`. The code is split into a pure part and the wiring:
+
+- **Pure, no framework imports** (`src/runtime/`): `field-name.ts` (`isValidFieldName`, re-exported from `suggest-utils.ts` so there is one predicate) and `text-case-detect.ts` (`buildCaseCheckWheres`, `classifyFieldCase`, `fittingModes`, `fieldsToCheck`, `detectTextCase`, `adviseTextCase`, `makeCheckKey`, `createCountCache`, `countQueriesWithoutSavedMode`, `selectQueriesToSwitch`, `applyModesToQueries`). `detectTextCase` takes a `CountFn` (a function from a where clause to a count), so it is tested without a service.
+- **Wiring** (`src/setting/`): `text-case-count.ts` (`createLayerCountFn`, a `CountFn` over the whole layer using `QueryScope.InAllData`), `text-case-check.ts` (finds the layer, reads its schema and case flag, counts, logs; one session-wide count cache shared by the per-query check and Check all), `text-case-advice.tsx` (the note, Detect and switch under the dropdown, mounted by `attribute-filter.tsx`), `text-case-check-all.tsx` (the widget-level section, mounted by `setting.tsx`).
+- **Recorded exception** to Config/Runtime Separation (ruling F8): settings makes read-only count requests against a query's layer for this check only. The count clauses are built by the widget, not by Experience Builder's builder; they hold a validated field name and no value.
+- Logs on the `TASK` tag: `text-case-detect-start`, `text-case-detect-result`, `text-case-detect-discarded`, `text-case-check-all-start`, `text-case-check-all-done`.
 
 ### URL Parameters & Deep Linking
 

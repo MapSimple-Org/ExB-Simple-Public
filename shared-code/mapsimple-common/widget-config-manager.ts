@@ -346,14 +346,6 @@ class WidgetConfigManager {
   }
 
   /**
-   * r028.049: Default page size for query task lists (default: 10)
-   */
-  public getDefaultPageSize(widgetId: string): number {
-    const config = this.configCache.get(widgetId)
-    return config?.defaultPageSize ?? 10
-  }
-
-  /**
    * r028.049: Lazy load initial page size (default: 20)
    */
   public getLazyLoadInitialPageSize(widgetId: string): number {

@@ -28,7 +28,8 @@ import { AttributeFilterSetting } from './attribute-filter'
 import { SpatialFilterSetting } from './spatial-filter'
 import { ResultsSetting } from './results'
 import { DEFAULT_QUERY_ITEM } from '../default-query-item'
-import { useDataSourceExists } from 'widgets/shared-code/mapsimple-common'
+import { createNewQueryItem, rebuildQueryItemForNewDataSource, retargetQueryItemToSameMainDataSource, logTextCaseModeSet } from './query-item-builders'
+import { useDataSourceExists, isDuplicateShortId } from 'widgets/shared-code/mapsimple-common'
 
 const dsTypes = Immutable([
   AllDataSourceTypes.FeatureLayer,
@@ -49,23 +50,6 @@ interface Props {
   handleStageChange: (id: number) => void
   onQueryItemChanged: (index: number, item: ImmutableObject<QueryItemType>, dsUpdateRequired?: boolean) => void
   onQueryItemAdded: (item: ImmutableObject<QueryItemType>) => void
-}
-
-function createNewQueryItem (
-  widgetId: string,
-  useDataSource: UseDataSource,
-  outputJsonOriginDs: FeatureLayerDataSource
-): ImmutableObject<QueryItemType> {
-  const nextConfigId = `${Math.random()}`.slice(2)
-  const queryItemLabel = outputJsonOriginDs?.getLabel()
-  return Immutable({
-    configId: nextConfigId,
-    name: queryItemLabel,
-    useDataSource: useDataSource as any,
-    outputDataSourceId: `${widgetId}_output_${nextConfigId}`,
-
-    spatialRelationUseDataSources: [] as any
-  })
 }
 
 export function QueryItemSettingMain (props: Props) {
@@ -92,6 +76,16 @@ export function QueryItemSettingMain (props: Props) {
       widget.config?.managedWidgetId === widgetId
     )
   }, [widgetId])
+
+  // r028.169: shortIds match ignoring case at runtime, so two queries whose Short IDs differ
+  // only by case collide (the first in config order wins). Warn, do not block. Read on every
+  // render so the warning follows edits made to the other queries.
+  const otherShortIds: Array<string | null | undefined> = []
+  const siblingQueryItems = getAppConfigAction().appConfig?.widgets?.[widgetId]?.config?.queryItems
+  siblingQueryItems?.forEach((item: any, itemIndex: number) => {
+    if (itemIndex !== index) otherShortIds.push(item?.shortId)
+  })
+  const isShortIdDuplicate = isDuplicateShortId(shortIdValue.trim(), otherShortIds)
 
   React.useEffect(() => {
     if (queryItem?.name && itemLabel !== queryItem.name) {
@@ -149,14 +143,9 @@ export function QueryItemSettingMain (props: Props) {
     }
     // check if the new ds is derived from the same main ds
     if (queryItem?.useDataSource?.dataSourceId && dataSourceUtils.areDerivedFromSameMain(queryItem.useDataSource.dataSourceId, useDataSource.dataSourceId)) {
-      let newItem = queryItem.setIn(['useDataSource', 'dataSourceId'], useDataSource.dataSourceId)
+      // Another view of the same layer: same stored values, so textCaseMode is kept (r028.170).
       const ds = DataSourceManager.getInstance().getDataSource(useDataSource.dataSourceId)
-      const label = ds.getLabel()
-      if (useDataSource.dataViewId) {
-        newItem = newItem.setIn(['useDataSource', 'dataViewId'], useDataSource.dataViewId).set('name', label)
-      } else if (queryItem.useDataSource.dataViewId) {
-        newItem = newItem.set('useDataSource', newItem.useDataSource.without('dataViewId')).set('name', label)
-      }
+      const newItem = retargetQueryItemToSameMainDataSource(queryItem, useDataSource, ds.getLabel())
       onQueryItemChanged(index, newItem, true)
       return
     }
@@ -170,17 +159,15 @@ export function QueryItemSettingMain (props: Props) {
       })
       .then((outputJsonOriginDs: FeatureLayerDataSource) => {
         if (queryItem == null) {
+          // r028.170: a new query is written as 'mixed' (always correct).
           const newItem = createNewQueryItem(widgetId, useDataSource, outputJsonOriginDs)
+          logTextCaseModeSet(newItem.configId, 'mixed', 'new-query')
           onQueryItemAdded(newItem)
         } else {
-          // only keep the configId when data source changed
-          const newItem = Immutable({
-            configId: queryItem.configId,
-            name: outputJsonOriginDs?.getLabel(),
-            useDataSource: useDataSource,
-            outputDataSourceId: queryItem.outputDataSourceId,
-            spatialRelationUseDataSources: [] as any
-          })
+          // only keep the configId when data source changed.
+          // r028.170: a different layer, so textCaseMode becomes 'mixed'.
+          const newItem = rebuildQueryItemForNewDataSource(queryItem, useDataSource, outputJsonOriginDs?.getLabel())
+          logTextCaseModeSet(newItem.configId, 'mixed', 'data-source-changed')
 
           onQueryItemChanged(index, newItem, true)
         }
@@ -303,6 +290,16 @@ export function QueryItemSettingMain (props: Props) {
                     `}>
                       {getI18nMessage('shortIdDescription')}
                     </div>
+                    {isShortIdDuplicate && (
+                      <div role='alert' css={css`
+                        font-size: 0.75rem;
+                        color: var(--warning-700);
+                        margin-top: 0.25rem;
+                        line-height: 1.4;
+                      `}>
+                        {getI18nMessage('shortIdDuplicateWarning')}
+                      </div>
+                    )}
                     {!isManagedByHelper && (
                       <div css={css`
                         font-size: 0.75rem;

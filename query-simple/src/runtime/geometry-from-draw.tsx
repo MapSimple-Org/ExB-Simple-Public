@@ -81,7 +81,11 @@ export function GeometryFromDraw (props: Props) {
     }
 
     const geometry = geometryRef.current
-    // https://developers.arcgis.com/javascript/latest/api-reference/esri-geometry-geometryEngine.html#buffer
+    // Buffer by spatial reference. Geographic non-WGS84 (e.g. NAD83 lat/long) has no client
+    // operator that covers it, so it round-trips the portal geometry service; WGS84 and Web
+    // Mercator use geodesicBufferOperator, and other projected SRs use bufferOperator, both
+    // client-side via the @arcgis/core/geometry/operators/* modules (JSAPI 5's replacement for
+    // the deprecated geometryEngine). Only the geographic non-WGS84 branch touches the network.
     if (geometry.spatialReference?.isGeographic && !geometry.spatialReference.isWGS84) {
       const serviceUrl = utils.getGeometryService()
       if (!geometryServiceRef.current) {

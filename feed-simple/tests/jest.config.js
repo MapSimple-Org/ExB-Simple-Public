@@ -12,7 +12,7 @@
  *   Loads Esri's own client/jest.config.js at runtime and adds the one thing it lacks: a module
  *   mapping for the `widgets/...` import path the MapSimple widgets use to reach shared-code.
  *   Nothing from Esri's config is copied or overridden, so it stays correct across ExB patches.
- *   Expected result on ExB 1.20: every suite present passes (FeedSimple-only install: 9 suites, 298 tests; full package: 39 suites, 856 tests).
+ *   Expected result on ExB 1.20: every suite present passes (FeedSimple-only install: 10 suites, 329 tests; full package: 43 suites, 1025 tests).
  *
  * If you would rather not use a second config, the equivalent manual step is adding this line
  * inside moduleNameMapper in client/jest.config.js:

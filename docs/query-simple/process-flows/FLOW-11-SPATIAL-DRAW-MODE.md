@@ -25,6 +25,14 @@ are all managed within `SpatialTabContent.tsx`.
 | `runtime/query-task-list.tsx` | Intermediary: passes `jimuMapView` from widget to QueryTask |
 | `runtime/widget.tsx` | Root: obtains `jimuMapView` from `JimuMapViewComponent`, stores in state |
 
+**Not on this path:** `runtime/geometry-from-draw.tsx`, `geometry-from-ds.tsx`,
+`geometry-from-map.tsx`, `interactive-draw-tool.tsx`, `buffer-input.tsx`, and
+`query-task-spatial-form.tsx` belong to the Query tab's spatial filter, reached through
+`query-task-form.tsx:30` (import) and `:1434` (render under `showSpatialFilter`, `:1057`).
+`SpatialTabContent.tsx` names `interactive-draw-tool.tsx` in comments only (`:344`, `:687`) and
+imports none of the six. That path is documented in
+`FLOW-19-QUERY-TAB-SPATIAL-FILTER.md`.
+
 ---
 
 ## 1. Module Lazy Loading
@@ -168,7 +176,11 @@ mutation path `updateDrawnGeometries` keeps `drawnGeometries` (state) and
 This replaced a `useEffect` that watched `[drawnGeometries, accumulatedRecords, hasResults,
 includeResultsInput, ...]` and re-emitted a new `allInputGeometries` reference whenever
 results changed post-query — which redrew the buffer after it was cleared (the r028.118
-regression). Draw mode no longer reacts to `accumulatedRecords` at all.
+regression). Draw mode reacts to `accumulatedRecords` in one case only: the remaining
+prop-sync `useEffect` (`SpatialTabContent.tsx:519-525`) calls
+`assembleForDraw(drawnGeometriesRef.current, true)` when the mode is Draw and the
+"Also include current results" toggle is on. With the toggle off, a results change does not
+touch the draw input.
 
 ---
 
@@ -231,8 +243,11 @@ State effects after mode switch:
 
 **r028.118 — "Also include current results" (Draw mode):** A checkbox appears in
 Draw mode only once a shape is drawn AND results exist (`spatialMode === 'draw' &&
-hasDrawnGeometry && hasResults`), default OFF, and resets to OFF when it hides
-(drawing cleared via `handleDrawCleared`, or mode/results change). When ON, the input
+hasDrawnGeometry && hasResults`), default OFF. It resets to OFF at three sites:
+`handleDrawCleared` (`SpatialTabContent.tsx:754`), post-query success in Draw mode
+(`:1270`), and the Reset button (`:1304`); the toggle's own `onChange` (`:1018`) writes the
+user's value. A mode change or a results change does not reset it; if it is hidden by either,
+it keeps its value until one of those sites runs. When ON, the input
 assembly concatenates `accumulatedRecords[].feature.geometry` onto the drawn geometries
 before the group-by-type union, so a drawn shape and already-selected results
 buffer/query together. **r028.119:** the toggle's `onChange` recomputes the input
@@ -299,8 +314,10 @@ onExecuteSpatialQuery({...})
   |     +-- spatialMode === 'draw'?
   |           |
   |           +-- Yes:
-  |           |     setDrawnGeometries([])   <-- Clear geometry array
-  |           |     drawLayer.removeAll()    <-- Clear shapes from map
+  |           |     includeResultsInputRef.current = false
+  |           |     setIncludeResultsInput(false)   <-- Toggle back to OFF
+  |           |     updateDrawnGeometries([])       <-- Clear array, ref, and input
+  |           |     drawLayer.removeAll()           <-- Clear shapes from map
   |           |
   |           +-- No: skip (Operations mode, no drawn shapes to clear)
   |
@@ -349,9 +366,11 @@ Source indicator rendering:
         |
         +-- hasResults?
         |     |
-        |     +-- Yes: "{count} feature(s) from previous search"
+        |     +-- Yes: "{count} feature(s) from Results"
+        |     |        (spatialSourceFeatures)
         |     |
-        |     +-- No:  "No features from a previous search"
+        |     +-- No:  "No features loaded"
+        |              (spatialSourceNoFeatures)
         |
         +-- Style: blue tint when results exist, neutral when empty
 ```
@@ -372,7 +391,7 @@ QueryTaskList (functional component)
   |  props.jimuMapView (pass-through)
   |
   v
-QueryTask (class component)
+QueryTask (function component)
   |  props.jimuMapView (pass-through)
   |
   v
@@ -444,11 +463,13 @@ All four conditions must be true:
 
 `allInputGeometries` is recomputed only on real input events (draw end/edit/clear,
 toggle, mode change, smart-default) via `assembleForDraw` / `assembleForOperations` —
-not by a `useEffect` watching state. Draw mode does NOT depend on `accumulatedRecords`.
+not by a `useEffect` watching state. Draw mode depends on `accumulatedRecords` only while
+the "Also include current results" toggle is on (the prop-sync effect's draw branch,
+`SpatialTabContent.tsx:522-523`).
 
 | Mode | `allInputGeometries` Source | Triggered by | Processing |
 |------|---------------------------|--------------|------------|
-| Draw | `drawnGeometries[]`, plus `accumulatedRecords[].feature.geometry` when "Also include current results" is on (r028.118) | `handleDrawEnd/Update/Cleared`, toggle `onChange`, `handleModeChange`, smart-default | Group by type, union within each group via `unionOperator.executeMany` |
+| Draw | `drawnGeometries[]`, plus `accumulatedRecords[].feature.geometry` when "Also include current results" is on (r028.118) | `handleDrawEnd/Update/Cleared`, toggle `onChange`, `handleModeChange`, smart-default, and the prop-sync `useEffect` on `accumulatedRecords` when the toggle is on | Group by type, union within each group via `unionOperator.executeMany` |
 | Operations | `accumulatedRecords[].feature.geometry` | `handleModeChange`, smart-default, and a prop-sync `useEffect` on `accumulatedRecords` (results ARE the input here) | Group by type, union within each group via `unionOperator.executeMany` |
 
 ---
@@ -476,10 +497,65 @@ not by a `useEffect` watching state. Draw mode does NOT depend on `accumulatedRe
 
 ### Automated Tests
 
-*None yet -- JimuDraw integration is visual and requires map context. Consider
-adding unit tests for geometry accumulation logic and smart default behavior
-if extracted to a custom hook.*
+Two units on this path have Jest coverage: `widgets/query-simple/tests/execute-spatial-query.test.ts`
+(the `executeSpatialQuery` request and conversion path) and
+`widgets/query-simple/tests/block-reason-utils.test.ts` (`getSpatialBlockReason`, the refusal
+message picker). No test mounts `SpatialTabContent`; `grep -rn "SpatialTabContent"
+widgets/query-simple/tests` returned nothing (exit 1) while the control `grep -rln
+"executeSpatialQuery"` on the same directory matched `execute-spatial-query.test.ts`. The
+JimuDraw integration itself (geometry accumulation, smart default, mode switch) remains
+manual-only.
 
 ---
 
-*Last updated: r028.119 (2026-06-02) -- input-geometry assembly is now event-driven: allInputGeometries is rebuilt only on real input events (draw end/edit/clear via updateDrawnGeometries, toggle onChange, handleModeChange, smart-default), not a useEffect watching state. Fixes the r028.118 regression where a post-query accumulatedRecords change re-emitted a new array reference and redrew the buffer after it was cleared. Draw mode no longer depends on accumulatedRecords; one prop-sync useEffect remains for Operations mode. Prior r028.118: "Also include current results" checkbox. Prior r028.100: mode switch no longer unmounts JimuDraw or toggles drawLayer.visible; a Sketch-cancel disarm fires on leaving Draw mode.*
+*Last updated: r028.119 (2026-06-02) -- input-geometry assembly is now event-driven: allInputGeometries is rebuilt only on real input events (draw end/edit/clear via updateDrawnGeometries, toggle onChange, handleModeChange, smart-default), not a useEffect watching state. Fixes the r028.118 regression where a post-query accumulatedRecords change re-emitted a new array reference and redrew the buffer after it was cleared. One prop-sync useEffect remains; it serves Operations mode and, when the include-results toggle is on, Draw mode. Prior r028.118: "Also include current results" checkbox. Prior r028.100: mode switch no longer unmounts JimuDraw or toggles drawLayer.visible; a Sketch-cancel disarm fires on leaving Draw mode. Drift corrections 2026-09-12 (review), no code change; see the corrections section below. `SpatialTabContent.tsx` also carries r028.136 (tab help gating, :864), r028.138 (mode-change announcement, :670), r028.143 (aria-disabled Search/Reset and the refusal popover, :813, :1321), r028.151 (no native disabled gating, :1085), and r028.155 (placeholder pin, :828), none of which this document describes; the drift report section 2 lists them.*
+
+## Corrections applied 2026-09-12 (flow drift verification)
+
+Anchors are path:line at pinned c8a281d; the working tree differed from that commit only in `.review/` files (`git diff --stat c8a281d HEAD`). Rows refer to `.review/2026-09-12/flow-drift/FLOW-11.md` section 1 unless noted.
+
+- Section 3 r028.119 note and Decision 6: the doc said Draw mode "no longer reacts to `accumulatedRecords` at all" and "does NOT depend on `accumulatedRecords`". The prop-sync effect at `widgets/query-simple/src/runtime/tabs/SpatialTabContent.tsx:519-525` calls `assembleForDraw(drawnGeometriesRef.current, true)` when the mode is Draw and the include-results toggle is on. Prose corrected and the effect added to the Draw trigger list. Rows L171, Decision 6 L445-447, Decision 6 L451.
+- Section 4 r028.118 paragraph: the doc said the toggle resets to OFF on "mode/results change". `setIncludeResultsInput(` appears at `SpatialTabContent.tsx:754` (handleDrawCleared), `:1018` (toggle onChange, writes `checked`), `:1270` (post-query success), `:1304` (Reset button); `handleModeChange` (`:666-685`) and the prop-sync effect (`:519-525`) contain no reset. Prose corrected to name those sites. Row L234-235.
+- Section 6 diagram: the doc showed `setDrawnGeometries([])` on the results-found path. The code at `SpatialTabContent.tsx:1269-1271` resets the toggle (ref and state) and calls `updateDrawnGeometries([])`; `setDrawnGeometries(` appears only at `:511` inside `updateDrawnGeometries`. Diagram corrected. Row L292-303.
+- Section 7: the doc quoted "{count} feature(s) from previous search" and "No features from a previous search". Shipped strings are `'{count} feature(s) from Results'` and `'No features loaded'` at `widgets/query-simple/src/runtime/translations/default.ts:78-79`, used at `SpatialTabContent.tsx:985-986`. Strings corrected. Row L352, L354.
+- Section 8: the doc labeled QueryTask a class component. `widgets/query-simple/src/runtime/query-task.tsx:183` reads `export function QueryTask (props: QueryTaskProps) {`. Label corrected. Row L375-376.
+- Test Coverage: the doc said "None yet". `widgets/query-simple/tests/execute-spatial-query.test.ts` and `widgets/query-simple/tests/block-reason-utils.test.ts` exist and match `executeSpatialQuery|getSpatialBlockReason`; `grep -rn "SpatialTabContent" widgets/query-simple/tests` returned nothing (exit 1). Paragraph rewritten. Row L479.
+- Footer: the doc's last revision stamp is r028.119 while the component carries r028.136 (`:864`), r028.138 (`:670`), r028.143 (`:813`), r028.151 (`:1085`), r028.155 (`:828`). Footer now names them and points to the drift report section 2 for the 86 undescribed items; the stamp itself is unchanged. Row L485.
+- Key Files: added a "Not on this path" paragraph. The six geometry-from-*/spatial-form files are imported only by `query-task-spatial-form.tsx:9-11`, `geometry-from-draw.tsx:6-7`, `geometry-from-ds.tsx:21`, and `query-task-form.tsx:30` (rendered `:1434` under `showSpatialFilter`, `:1057`); `SpatialTabContent.tsx` matches `geometry-from|interactive-draw|buffer-input|query-task-spatial-form` only in comments and log event names (`:344`, `:466`, `:476`, `:687`). Drift report section 2, "The six named runtime files".
+
+## Files on this path (review index, regenerated 2026-09-12 from flow-drift/FLOW-11.md section 5)
+
+Regenerated for the 2026-09 AI code review from the files the drift-verification agent actually followed into while checking this document against head c9ab15d (its report, section 5, "followed into" and "reached that the index lacks" lists; entries the agent marked never reached are excluded). The earlier r028.161 index was built by an import-hop grep and over-named files. A file listed here was read on this path; it is not a claim that a walk sheet has covered it.
+
+| File | Lines |
+|---|---|
+| `widgets/query-simple/src/config.ts` | 290 |
+| `widgets/query-simple/src/runtime/announce-utils.ts` | 61 |
+| `widgets/query-simple/src/runtime/block-reason-utils.ts` | 63 |
+| `widgets/query-simple/src/runtime/blocked-button-style.ts` | 22 |
+| `widgets/query-simple/src/runtime/components/ResultsModeControl.tsx` | 137 |
+| `widgets/query-simple/src/runtime/components/tab-help.tsx` | 330 |
+| `widgets/query-simple/src/runtime/contrast-utils.ts` | 46 |
+| `widgets/query-simple/src/runtime/execute-spatial-query.ts` | 349 |
+| `widgets/query-simple/src/runtime/geometry-from-draw.tsx` | 206 |
+| `widgets/query-simple/src/runtime/geometry-from-ds.tsx` | 234 |
+| `widgets/query-simple/src/runtime/graphics-state-manager.ts` | 106 |
+| `widgets/query-simple/src/runtime/managers/use-buffer-preview.ts` | 403 |
+| `widgets/query-simple/src/runtime/markdown-template-utils.ts` | 83 |
+| `widgets/query-simple/src/runtime/query-task-form.tsx` | 1510 |
+| `widgets/query-simple/src/runtime/query-task-list.tsx` | 610 |
+| `widgets/query-simple/src/runtime/query-task-spatial-form.tsx` | 172 |
+| `widgets/query-simple/src/runtime/query-task.tsx` | 1999 |
+| `widgets/query-simple/src/runtime/query-utils.ts` | 764 |
+| `widgets/query-simple/src/runtime/required-marker-style.ts` | 22 |
+| `widgets/query-simple/src/runtime/result-feature-layer-factory.ts` | 463 |
+| `widgets/query-simple/src/runtime/tabs/SpatialTabContent.tsx` | 1424 |
+| `widgets/query-simple/src/runtime/translations/default.ts` | 129 |
+| `widgets/query-simple/src/runtime/useLiveAnnouncer.ts` | 50 |
+| `widgets/query-simple/src/runtime/widget.tsx` | 1716 |
+| `widgets/shared-code/mapsimple-common.ts` | 23 |
+| `widgets/shared-code/mapsimple-common/common-components.tsx` | 212 |
+| `widgets/shared-code/mapsimple-common/debug-logger.ts` | 245 |
+| `widgets/shared-code/mapsimple-common/widget-config-manager.ts` | 474 |
+
+Names in the report not resolved to a scope file: `markdown-template-utils.ts`, `src/config.ts`

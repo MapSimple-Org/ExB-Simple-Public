@@ -1,5 +1,7 @@
 # FLOW-10: Spatial Query Execution
 
+> Line references in this document predate r028.136 through r028.163 and are stale by roughly +8 to +120 (SpatialTabContent.tsx refs below the assembly block are off by about +120, query-task.tsx by +21 to +33, execute-spatial-query.ts by +8 to +64). They have not been renumbered. The regenerated index at the end lists the files as read at c9ab15d; the corrections section before it carries fresh anchors at c8a281d.
+
 ## Overview
 
 Executes spatial queries against target FeatureLayers using input geometries from
@@ -24,8 +26,8 @@ logic (New/Add/Remove).
 
 | Trigger | Location | Description |
 |---------|----------|-------------|
-| User clicks "Run spatial query" (Operations mode) | `SpatialTabContent.tsx:1104` | Execute button onClick, accumulated records as input |
-| User clicks "Run spatial query" (Draw mode) | `SpatialTabContent.tsx:1104` | Execute button onClick, drawn geometries as input |
+| User clicks "Search" (Operations mode) | `SpatialTabContent.tsx:1224` (onClick), `:1285` (label) | Execute button onClick, accumulated records as input. Label is `getI18nMessage('searchButtonLabel')` = "Search" (`translations/default.ts:19`), "Running..." while `isExecuting` |
+| User clicks "Search" (Draw mode) | `SpatialTabContent.tsx:1224` (onClick), `:1285` (label) | Execute button onClick, drawn geometries as input. Same label as above |
 
 ---
 
@@ -89,7 +91,10 @@ regression). Draw mode no longer reacts to `accumulatedRecords`.
       |     politely (r028.138 live region), logs TASK search-refused.
       |     Christie's case: geometry drawn, no relationship -> "Select a spatial
       |     relationship". Required markers also sit on the Relationship and
-      |     Target layers headers while unmet (block-reason-utils.ts).
+      |     Target layers headers while unmet; they are rendered in
+      |     SpatialTabContent.tsx:1077 and :1167 with requiredMarkStyle from
+      |     required-marker-style.ts:22 (block-reason-utils.ts holds only the
+      |     reason ordering, no marker code).
       |
       +-- Inner safety guard: !inputGeometry || !relIsValid
       |          || !onExecuteSpatialQuery -> silent exit (r028.108, kept)
@@ -132,9 +137,14 @@ regression). Draw mode no longer reacts to `accumulatedRecords`.
       |       +-- setBufferDistance('')   <- SpatialTabContent.tsx:1136
       |       |
       |       +-- Draw mode?
-      |           +-- setDrawnGeometries([])
+      |           +-- includeResultsInputRef.current = false
+      |           +-- setIncludeResultsInput(false)   (toggle reset, drawing is gone)
+      |           +-- updateDrawnGeometries([])       (r028.119: also recomputes
+      |           |                                    allInputGeometries, so the
+      |           |                                    buffer preview clears too)
       |           +-- drawLayer.removeAll()
-      |                                  <- SpatialTabContent.tsx:1138-1144
+      |                                  <- SpatialTabContent.tsx:1266-1275
+      |           (setDrawnGeometries is not called directly here)
       |
       +-- catch: error already handled via dispatch (buffer preserved)
       |                                  <- SpatialTabContent.tsx:1146-1147
@@ -212,9 +222,23 @@ regression). Draw mode no longer reacts to `accumulatedRecords`.
       +-- 4. Apply ResultsMode          <- query-task.tsx:1158-1202
       |   |
       |   +-- NewSelection:
-      |   |   +-- clearResult() if existing records
+      |   |   +-- await clearResult('spatial-new-mode', 'spatial') if existing records
+      |   |   |                          <- query-task.tsx:1192
+      |   |   |   -> executeClearResult (query-clear-handler.ts): SET_CLEARING true
+      |   |   |      (:141), purgeAll, recordsRef = null, SET_RESULT_COUNT 0,
+      |   |   |      setActiveTab('spatial'), null dispatched to every alert
+      |   |   |      (the r028.114 wipe), then onAccumulatedRecordsChange([])
+      |   |   |      (:225), clearAllSelectionsForWidget with
+      |   |   |      destroyOutputDataSources=false (:277-289, so outputDS is
+      |   |   |      clearSourceRecords()'d at selection-utils.ts:424, not
+      |   |   |      destroyed), which empties selections, publishes empty
+      |   |   |      selection messages, dispatches the DOM selection event
+      |   |   |      (selection-utils.ts:389), and removes data_s from the hash
+      |   |   |      via history.replaceState (selection-utils.ts:268 ->
+      |   |   |      hash-utils.ts:206 -> :29, only when data_s is present);
+      |   |   |      ends SET_STAGE 0 (:315), SET_CLEARING false (:318).
+      |   |   |      Stage returns to 1 only at step 8 below.
       |   |   +-- recordsToDisplay = newRecords
-      |   |                              <- query-task.tsx:1168-1173
       |   |
       |   +-- AddToSelection:
       |   |   +-- mergeResultsIntoAccumulated(outputDS, newRecords, existing)
@@ -235,7 +259,10 @@ regression). Draw mode no longer reacts to `accumulatedRecords`.
       |
       +-- 6. Graphics on map             <- query-task.tsx:1208-1235
       |   |
-      |   +-- recordsToDisplay.length > 0?
+      |   +-- recordsToDisplay.length > 0 && graphicsLayer && mapView?
+      |   |                              <- query-task.tsx:1230
+      |   |     (with records but no graphicsLayer or no mapView, neither
+      |   |      this branch nor the remove-mode branch below runs)
       |   |     selectRecordsAndPublish(
       |   |       widgetId, outputDS, recordIds, recordsToDisplay,
       |   |       alsoPublishToOutputDS=false,
@@ -398,7 +425,7 @@ evaluate correctly against the expanded shape.
 
 | Condition | Buffer Reset | Draw Clear | Rationale |
 |-----------|-------------|------------|-----------|
-| Results found (return true) | `setBufferDistance('')` | `setDrawnGeometries([])` + `drawLayer.removeAll()` | Clean slate for next query |
+| Results found (return true) | `setBufferDistance('')` | include-results toggle reset + `updateDrawnGeometries([])` + `drawLayer.removeAll()` (`SpatialTabContent.tsx:1266-1275`) | Clean slate for next query |
 | Zero results (return false) | Preserved | Preserved | User can adjust parameters and re-execute |
 | All layers failed (throw) | Preserved (catch block) | Preserved (catch block) | User can fix issues and retry |
 
@@ -473,4 +500,49 @@ existing template resolution pipeline (`queries.find(q => q.configId === configI
 
 ---
 
-*Last updated: r028.143 (2026-08-14) — Execute flow now starts with the aria-disabled refusal guard (isExecuting silent, !canExecute names the first unmet requirement); r028.151 removed the combobox's native disabled gating. Prior: r028.119 (2026-06-02) -- Input Geometry Preparation is now EVENT-DRIVEN: allInputGeometries is rebuilt only on real input events (draw end/edit/clear, toggle, mode change, smart-default, and an operations-mode prop-sync), via assembleForDraw/assembleForOperations/assembleInputGeometries — not a useEffect watching state. Fixes the r028.118 buffer-redraw-after-clear regression. NOTE: the r028.119 refactor added ~35 lines above the Apply/executeSpatialQuery sections, so SpatialTabContent.tsx refs below the assembly (Execute onClick, handleExecuteSpatialQuery) have shifted from the values in the r028.118 audit — re-verify if consulting those exact lines. Prior r028.118: "Also include current results" checkbox folds result geometries into the draw input.*
+*Last updated: drift corrections 2026-09-12 (review), no code change. Prior: r028.143 (2026-08-14) — Execute flow now starts with the aria-disabled refusal guard (isExecuting silent, !canExecute names the first unmet requirement); r028.151 removed the combobox's native disabled gating. Prior: r028.119 (2026-06-02) -- Input Geometry Preparation is now EVENT-DRIVEN: allInputGeometries is rebuilt only on real input events (draw end/edit/clear, toggle, mode change, smart-default, and an operations-mode prop-sync), via assembleForDraw/assembleForOperations/assembleInputGeometries — not a useEffect watching state. Fixes the r028.118 buffer-redraw-after-clear regression. NOTE: the r028.119 refactor added ~35 lines above the Apply/executeSpatialQuery sections, so SpatialTabContent.tsx refs below the assembly (Execute onClick, handleExecuteSpatialQuery) have shifted from the values in the r028.118 audit — re-verify if consulting those exact lines. Prior r028.118: "Also include current results" checkbox folds result geometries into the draw input.*
+
+## Corrections applied 2026-09-12 (flow drift verification)
+
+Source: `.review/2026-09-12/flow-drift/FLOW-10.md`, sections 1 and 2. Every anchor below was re-read from the working tree at c8a281d before writing (`git diff --stat c9ab15d HEAD -- widgets` touches none of the files cited here, so the report's c9ab15d anchors still hold). Docs-only, no code change, no version bump.
+
+- Entry Points table said the button is labeled "Run spatial query" at `SpatialTabContent.tsx:1104`. The code renders `{isExecuting ? 'Running...' : getI18nMessage('searchButtonLabel')}` at `widgets/query-simple/src/runtime/tabs/SpatialTabContent.tsx:1285`, and `searchButtonLabel` is `'Search'` at `widgets/query-simple/src/runtime/translations/default.ts:19`; the onClick is at `SpatialTabContent.tsx:1224`. Drift report claims row "27-28 Entry points".
+- Execute Button diagram attributed the required markers on the Relationship and Target layers headers to `block-reason-utils.ts`. The markers are rendered in `widgets/query-simple/src/runtime/tabs/SpatialTabContent.tsx:1077` and `:1167` with `requiredMarkStyle`, exported from `widgets/query-simple/src/runtime/required-marker-style.ts:22` (imported at `SpatialTabContent.tsx:59`). `grep -n "requiredMark\|marker" widgets/query-simple/src/runtime/block-reason-utils.ts` returned nothing (exit 1); the same pattern matched `required-marker-style.ts:5,12,22`. Drift report claims row "91-92".
+- Execute Button diagram and the Post-Execution Cleanup table said draw-mode cleanup after a successful query is `setDrawnGeometries([])` + `drawLayer.removeAll()`. The code sets `includeResultsInputRef.current = false`, calls `setIncludeResultsInput(false)`, then `updateDrawnGeometries([])` (which recomputes `allInputGeometries`), then `drawLayer?.removeAll()`, at `widgets/query-simple/src/runtime/tabs/SpatialTabContent.tsx:1266-1275`. `setDrawnGeometries` is not called directly in that block. Drift report claims rows "134-137" and "399-403".
+- Orchestration diagram step 6 said the graphics branch runs when `recordsToDisplay.length > 0`. The condition is `recordsToDisplay.length > 0 && graphicsLayer && mapView` at `widgets/query-simple/src/runtime/query-task.tsx:1230`; the `else if (isRemoveMode && recordsToDisplay.length === 0)` branch is at `:1247`. With records but no `graphicsLayer` or `mapView`, neither branch runs. Drift report claims row "236-246" and section 2 item 26.
+- Orchestration diagram step 4 NewSelection said only "clearResult() if existing records". Added the sequence the call runs: `await clearResult('spatial-new-mode', 'spatial')` at `widgets/query-simple/src/runtime/query-task.tsx:1192`; `widgets/query-simple/src/runtime/query-clear-handler.ts:141` (SET_CLEARING true), `:225` (`onAccumulatedRecordsChange([])`), `:277-289` (`clearAllSelectionsForWidget` with `destroyOutputDataSources` false for this reason), `:315` (SET_STAGE 0), `:318` (SET_CLEARING false); `widgets/query-simple/src/runtime/selection-utils.ts:424` (`outputDS.clearSourceRecords()`), `:389` (`dispatchSelectionEvent(widgetId, [], ...)`), `:268` (`clearDataSParameterFromHash()`) -> `widgets/query-simple/src/runtime/hash-utils.ts:206` (`clearDataSFromHash`) -> `:29` (`window.history.replaceState`). Stage returns to 1 at `query-task.tsx:1268`. Drift report section 2 items 33-41.
+- Added the stale-anchor note under the title. All other line anchors in this document are left as written; the drift report lists 51 anchor-only mismatches and the owner's rule is to renumber only inside sentences being corrected.
+
+## Files on this path (review index, regenerated 2026-09-12 from flow-drift/FLOW-10.md section 5)
+
+Regenerated for the 2026-09 AI code review from the files the drift-verification agent actually followed into while checking this document against head c9ab15d (its report, section 5, "followed into" and "reached that the index lacks" lists; entries the agent marked never reached are excluded). The earlier r028.161 index was built by an import-hop grep and over-named files. A file listed here was read on this path; it is not a claim that a walk sheet has covered it.
+
+| File | Lines |
+|---|---|
+| `widgets/query-simple/src/config.ts` | 290 |
+| `widgets/query-simple/src/runtime/announce-utils.ts` | 61 |
+| `widgets/query-simple/src/runtime/block-reason-utils.ts` | 63 |
+| `widgets/query-simple/src/runtime/components/tab-help.tsx` | 330 |
+| `widgets/query-simple/src/runtime/execute-spatial-query.ts` | 349 |
+| `widgets/query-simple/src/runtime/graphics-layer-utils.ts` | 572 |
+| `widgets/query-simple/src/runtime/graphics-state-manager.ts` | 106 |
+| `widgets/query-simple/src/runtime/hash-utils.ts` | 221 |
+| `widgets/query-simple/src/runtime/managers/use-buffer-preview.ts` | 403 |
+| `widgets/query-simple/src/runtime/managers/use-zoom-to-records.ts` | 77 |
+| `widgets/query-simple/src/runtime/query-clear-handler.ts` | 327 |
+| `widgets/query-simple/src/runtime/query-task-reducer.ts` | 225 |
+| `widgets/query-simple/src/runtime/query-task.tsx` | 1999 |
+| `widgets/query-simple/src/runtime/query-utils.ts` | 764 |
+| `widgets/query-simple/src/runtime/result-feature-layer-factory.ts` | 463 |
+| `widgets/query-simple/src/runtime/results-management-utils.ts` | 570 |
+| `widgets/query-simple/src/runtime/selection-utils.ts` | 521 |
+| `widgets/query-simple/src/runtime/simple-list.tsx` | 426 |
+| `widgets/query-simple/src/runtime/tabs/SpatialTabContent.tsx` | 1424 |
+| `widgets/query-simple/src/runtime/translations/default.ts` | 129 |
+| `widgets/query-simple/src/runtime/zoom-utils.ts` | 865 |
+| `widgets/query-simple/src/setting/results.tsx` | 684 |
+| `widgets/query-simple/src/setting/setting.tsx` | 935 |
+| `widgets/shared-code/mapsimple-common.ts` | 23 |
+| `widgets/shared-code/mapsimple-common/widget-config-manager.ts` | 474 |
+
+Names in the report not resolved to a scope file: `markdown-template-utils.ts`

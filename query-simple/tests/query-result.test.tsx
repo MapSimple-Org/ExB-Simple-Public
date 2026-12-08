@@ -120,11 +120,6 @@ jest.mock('../src/runtime/results-menu', () => ({
   ResultsMenu: () => <div data-testid="mock-results-menu" />
 }));
 
-// Mock data actions
-jest.mock('../src/data-actions', () => ({
-  getExtraActions: jest.fn().mockReturnValue([])
-}));
-
 // Mock widget config
 jest.mock('../src/runtime/widget-config', () => ({
   getWidgetRuntimeDataMap: () => ({ iconMap: {} })
@@ -137,6 +132,8 @@ jest.mock('../src/default-query-item', () => ({
 
 // Mock shared-code/mapsimple-common
 jest.mock('widgets/shared-code/mapsimple-common', () => ({
+  // r028.169: the real shortId matchers (source code under test calls them through the barrel)
+  ...jest.requireActual('widgets/shared-code/mapsimple-common/short-id-utils'),
   createQuerySimpleDebugLogger: () => ({ log: jest.fn() }),
   getWidgetRuntimeDataMap: () => ({ iconMap: {} }),
   ErrorMessage: () => <div />,

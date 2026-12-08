@@ -179,7 +179,7 @@ describe('direct-query unit tests', () => {
       await executeDirectQuery(outputDS, queryItem, '1=1')
 
       // JSAPI 5.0 removed Graphic.sourceLayer; .layer is what downstream
-      // popup-render-pool and feature-info read.
+      // feature-info and result-feature-layer-popup read.
       expect((graphic1 as any).layer).toBe(featureLayer)
     })
 

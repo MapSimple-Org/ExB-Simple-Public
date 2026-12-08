@@ -9,7 +9,7 @@
  *
  * @since 1.19.0-r024.118
  */
-import { createQuerySimpleDebugLogger } from 'widgets/shared-code/mapsimple-common'
+import { createQuerySimpleDebugLogger, findShortIdParamKeys } from 'widgets/shared-code/mapsimple-common'
 
 const debugLogger = createQuerySimpleDebugLogger()
 
@@ -61,41 +61,86 @@ export function removeHashParam(key: string): boolean {
 }
 
 /**
- * Remove a record ID from ID-style hash parameters.
+ * Remove a shortId parameter from the URL hash, whatever its letter case.
  *
- * Checks the common ID parameter names (id, pin, major, parcel, shortId).
- * Each parameter may contain comma-separated IDs — only the matching ID is
- * removed. If no IDs remain after removal the parameter is deleted entirely.
+ * shortIds match ignoring case, so `#PIN=123` is consumed when the configured shortId is
+ * `pin`. Every case variant of the key is removed (`#pin=1&PIN=2` loses both). Other keys
+ * are untouched; use removeHashParam for exact-case removal of a non-shortId key.
  *
+ * @returns true if the hash was modified, false if no key matched.
+ * @since 1.20.0-r028.169
+ */
+export function removeShortIdHashParam(shortId: string): boolean {
+  if (!shortId) return false
+
+  const { urlParams } = getHashParams()
+  const removedKeys = findShortIdParamKeys(urlParams, shortId)
+
+  if (removedKeys.length === 0) return false
+
+  removedKeys.forEach(key => { urlParams.delete(key) })
+  commitHash(urlParams)
+
+  debugLogger.log('HASH', {
+    event: 'removeShortIdHashParam',
+    shortId,
+    removedKeys,
+    newHash: urlParams.toString() || '(empty)',
+    timestamp: Date.now()
+  })
+
+  return true
+}
+
+/**
+ * Remove a record ID from the widget's shortId hash parameters.
+ *
+ * Checks the hash for each configured shortId (keys match ignoring case). Each parameter
+ * may contain comma-separated IDs; only the entry equal to dataId is removed. If no IDs
+ * remain after removal the parameter is deleted entirely. The key keeps the spelling it
+ * has in the URL.
+ *
+ * r028.169: driven by the widget's configured shortIds. Was a fixed, case-sensitive list
+ * (id, pin, major, parcel, shortId), which skipped any other shortId and could edit a
+ * parameter the widget does not own.
+ *
+ * @param dataId - The record ID to remove.
+ * @param shortIds - The widget's configured shortIds.
  * @returns true if any hash parameter was modified.
  */
-export function removeRecordIdFromHashParams(dataId: string): boolean {
+export function removeRecordIdFromHashParams(dataId: string, shortIds: string[]): boolean {
+  if (!shortIds?.length) return false
+
   const { urlParams } = getHashParams()
-  const idParamKeys = ['id', 'pin', 'major', 'parcel', 'shortId']
-  let modified = false
+  const removedKeys: string[] = []
 
-  idParamKeys.forEach(paramKey => {
-    if (!urlParams.has(paramKey)) return
+  shortIds.forEach(shortId => {
+    findShortIdParamKeys(urlParams, shortId).forEach(paramKey => {
+      if (removedKeys.includes(paramKey)) return
 
-    const currentValue = urlParams.get(paramKey) || ''
-    const ids = currentValue.split(',').map(id => id.trim()).filter(id => id)
-    const filteredIds = ids.filter(id => id !== dataId)
+      const currentValue = urlParams.get(paramKey) || ''
+      const ids = currentValue.split(',').map(id => id.trim()).filter(id => id)
+      const filteredIds = ids.filter(id => id !== dataId)
 
-    if (filteredIds.length !== ids.length) {
-      if (filteredIds.length > 0) {
-        urlParams.set(paramKey, filteredIds.join(','))
-      } else {
-        urlParams.delete(paramKey)
+      if (filteredIds.length !== ids.length) {
+        if (filteredIds.length > 0) {
+          urlParams.set(paramKey, filteredIds.join(','))
+        } else {
+          urlParams.delete(paramKey)
+        }
+        removedKeys.push(paramKey)
       }
-      modified = true
-    }
+    })
   })
+
+  const modified = removedKeys.length > 0
 
   if (modified) {
     commitHash(urlParams)
     debugLogger.log('HASH', {
       event: 'removeRecordIdFromHashParams',
       dataId,
+      removedKeys,
       newHash: urlParams.toString() || '(empty)',
       timestamp: Date.now()
     })

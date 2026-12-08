@@ -9,12 +9,12 @@ references, decision points, and test coverage notes.
 | Flow | Document | Summary |
 |------|----------|---------|
 | 01 | [FLOW-01-INITIALIZATION](FLOW-01-INITIALIZATION.md) | Widget startup sequence, manager pattern, component hierarchy |
-| 02 | [FLOW-02-QUERY-EXECUTION](FLOW-02-QUERY-EXECUTION.md) | Query pipeline: form submit, Field Shredder, SQL Optimizer, direct vs ExB path |
+| 02 | [FLOW-02-QUERY-EXECUTION](FLOW-02-QUERY-EXECUTION.md) | Query pipeline: form submit, Field Shredder, text case step (textCaseMode), direct vs ExB path |
 | 03 | [FLOW-03-RESULTS-ACCUMULATION](FLOW-03-RESULTS-ACCUMULATION.md) | Results modes (New/Add/Remove), merge/dedup, LayerList vs highlight-only paths |
 | 04 | [FLOW-04-ZOOM](FLOW-04-ZOOM.md) | Zoom-to-results: extent calculation, SR validation, zero-area buffering |
 | 05 | [FLOW-05-SELECTION](FLOW-05-SELECTION.md) | Selection propagation: origin/output DS, graphics layer, message publishing |
 | 06 | [FLOW-06-URL-HASH](FLOW-06-URL-HASH.md) | Deep linking: HelperSimple hash monitoring, widget opening, re-execution prevention |
-| 07 | [FLOW-07-SETTINGS](FLOW-07-SETTINGS.md) | Settings panel: multi-stage wizard, config options, data source configuration |
+| 07 | [FLOW-07-SETTINGS](FLOW-07-SETTINGS.md) | Settings panel: multi-stage wizard, config options, data source configuration, text case of the data |
 | 08 | [FLOW-08-DATA-SOURCES](FLOW-08-DATA-SOURCES.md) | DS lifecycle: input/output/origin chain, LayerList vs highlight-only paths |
 | 09 | [FLOW-09-BUFFER-PREVIEW](FLOW-09-BUFFER-PREVIEW.md) | Spatial tab real-time buffer preview: layer lifecycle, SR-aware operator selection, client-side geometry for spatial queries |
 | 10 | [FLOW-10-SPATIAL-QUERY-EXECUTION](FLOW-10-SPATIAL-QUERY-EXECUTION.md) | Spatial query pipeline: two input modes (Operations/Draw), buffer decision, per-layer JSAPI execution, results mode merge |
@@ -24,6 +24,29 @@ references, decision points, and test coverage notes.
 | 14 | [FLOW-14-TYPEAHEAD-SUGGEST](FLOW-14-TYPEAHEAD-SUGGEST.md) | Typeahead dropdown: useSuggest state machine, suggest-utils fetch/cache, dual-path rendering (desktop fixed, mobile Popper) |
 | 15 | [FLOW-15-HOVER-PREVIEW](FLOW-15-HOVER-PREVIEW.md) | Hover preview on result rows: animated CIM pin + path-independent geometry highlight on mapView.graphics, debounce, per-cue toggles/colors, bulk-hide on leave/scroll |
 | 16 | [FLOW-16-VIEW-IN-TABLE](FLOW-16-VIEW-IN-TABLE.md) | View in Table: data-action tab delivery to the ExB Table widget (dedup/reuse, MutableStore choreography) + the r028.157 reveal walker (per-size-mode chain, collapseSide check, sidebar/controller/section legs) |
+| 17 | [FLOW-17-EXPORT](FLOW-17-EXPORT.md) | Export: results-menu CSV/GeoJSON/JSON via local conversion and download; re-fetch by ObjectID, zip for multiple sources; Esri export DataActions not used |
+| 18 | [FLOW-18-PAN-TO](FLOW-18-PAN-TO.md) | Pan To: results-menu item using the cached results extent, and the usePanToRecords hook via zoom-utils; pan-to-action.tsx is deprecated and unreachable |
+| 19 | [FLOW-19-QUERY-TAB-SPATIAL-FILTER](FLOW-19-QUERY-TAB-SPATIAL-FILTER.md) | Query-tab spatial filter: draw, from data source, from map extent, through query-task-spatial-form and the geometry-from-* components into generateQueryParams; added for the 2026-09 AI code review coverage gap |
+
+
+## Configuration Flow Index
+
+Builder-in-settings operations, walked entry point to runtime consumer. Written 2026-09-12 for the AI code review (assessment mode) from the config inventories under `.review/2026-09-12/config/`. Each doc carries a Trace 1 table (config value to sink or query) and a Trace 2 table (validation in versus out).
+
+| Flow | Document | Summary |
+|------|----------|---------|
+| CFG-01 | [CFG-01-DATA-SOURCE-BINDING](CFG-01-DATA-SOURCE-BINDING.md) | Widget load, data source binding, rebind, and output data source ids |
+| CFG-02 | [CFG-02-QUERY-ITEM-LIFECYCLE](CFG-02-QUERY-ITEM-LIFECYCLE.md) | Query item lifecycle: new, duplicate, remove, reorder, open |
+| CFG-03 | [CFG-03-QUERY-ITEM-IDENTITY](CFG-03-QUERY-ITEM-IDENTITY.md) | Query item identity: label, icon, short id, group, search alias, order |
+| CFG-04 | [CFG-04-ATTRIBUTE-FILTER](CFG-04-ATTRIBUTE-FILTER.md) | Attribute filter and SQL expression, from the jimu builder through getArcGISSQL to query.where; suggest keys to the LIKE builders |
+| CFG-05 | [CFG-05-SPATIAL-FILTER](CFG-05-SPATIAL-FILTER.md) | Spatial filter section, map and data stages, buffer keys, spatial tab relationships and colors |
+| CFG-06 | [CFG-06-RESULTS-DISPLAY](CFG-06-RESULTS-DISPLAY.md) | Results display: label, modes, display fields, aliases, sort; aliases reach the field tables through escapeMarkdownCell |
+| CFG-07 | [CFG-07-RESULT-TEMPLATES](CFG-07-RESULT-TEMPLATES.md) | Result title and content templates: builder-authored Markdown to the four HTML sinks; values escaped at substitution |
+| CFG-08 | [CFG-08-TAB-HELP](CFG-08-TAB-HELP.md) | Tab help texts and popover color: five Markdown keys to tab-help.tsx:189 |
+| CFG-09 | [CFG-09-SYMBOLOGY-AND-MAP-LAYER](CFG-09-SYMBOLOGY-AND-MAP-LAYER.md) | Highlight symbology, hover pin and highlight, results map layer toggle and title |
+| CFG-10 | [CFG-10-BEHAVIOR-FLAGS](CFG-10-BEHAVIOR-FLAGS.md) | Layout and behavior flags: arrangement, header, list direction, click behavior, zoom numbers, flash on identify, mobile popup |
+| CFG-11 | [CFG-11-COPY-AND-TOOLS](CFG-11-COPY-AND-TOOLS.md) | Copy to widget and the two manifest extension points under tools/; where config travels between widgets |
+| CFG-12 | [CFG-12-HELPER-SIMPLE](CFG-12-HELPER-SIMPLE.md) | HelperSimple managed widget: its one setting and the QuerySimple config it reads |
 
 ## Key Architectural Patterns
 
@@ -124,4 +147,4 @@ Add the new flow to the Flow Index table above.
 
 ---
 
-*Last updated: r028.157 (2026-08-14) -- added FLOW-16 (View in Table + reveal) and the two cold-room suites from the DCE/reveal branch (block-reason 32, table-reveal 20). NOTE: the r028.140 caveat still stands - test files added across r028.126-139 were never rowed in here and the table lags the full suite (856 per CURRENT_STATUS); full reconciliation still pending.*
+*Last updated: r028.170 (2026-12-07) -- FLOW-02 and FLOW-07 index lines updated for the text case step; the test table below was not reconciled and does not list the five r028.170 suites. Prior: r028.157 (2026-08-14) -- added FLOW-16 (View in Table + reveal) and the two cold-room suites from the DCE/reveal branch (block-reason 32, table-reveal 20). NOTE: the r028.140 caveat still stands - test files added across r028.126-139 were never rowed in here and the table lags the full suite (856 per CURRENT_STATUS); full reconciliation still pending.*

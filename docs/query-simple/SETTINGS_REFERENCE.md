@@ -26,7 +26,6 @@ Complete catalog of configurable widget settings. All settings are defined in `q
 |----------|------|---------|------------------|-------------|
 | `resultListDirection` | `ListDirection` | `'Vertical'` | `getResultListDirection()` | Result card layout direction: `Vertical` or `Horizontal`. |
 | `resultPagingStyle` | `PagingType` | `'Simple'` | `getResultPagingStyle()` | Paging mode: `MultiPage`, `LazyLoad`, or `Simple` (render all). |
-| `defaultPageSize` | `number` | `10` | `getDefaultPageSize()` | Number of records per page in query task lists. |
 | `lazyLoadInitialPageSize` | `number` | `20` | `getLazyLoadInitialPageSize()` | Records loaded initially in LazyLoad/single-page mode. |
 
 ---
@@ -148,13 +147,21 @@ See `config.ts` `QueryItemType` interface for the full list. Key properties:
 |----------|------|-------------|
 | `configId` | `string` | Unique identifier for this query configuration. |
 | `name` | `string` | Display name shown in the query selector. |
-| `shortId` | `string` | Short alias for URL parameter consumption (`?query=shortId`). |
+| `shortId` | `string` | Short alias used as the URL parameter key for deep linking (`#shortId=value` or `?shortId=value`). Matched ignoring letter case (r028.169). Should be unique within the widget ignoring case; the settings panel warns on a duplicate but does not block saving. |
 | `useDataSource` | `UseDataSource` | Data source binding for this query. |
 | `resultFieldsType` | `FieldsType` | Result display mode: `PopupSetting`, `SelectAttributes`, or `CustomTemplate`. |
 | `resultExpandByDefault` | `boolean` | Whether result cards start expanded. |
 | `zoomToSelected` | `boolean` | Zoom to results after query execution. |
 | `spatialOnly` | `boolean` | Layer only participates in Spatial tab queries, hidden from Query tab. |
 | `enableSuggest` | `boolean` | Enable typeahead suggestions for free-form text inputs. |
+| `textCaseMode` | `'mixed' \| 'upper' \| 'lower'` | How the query's text search is cased before it is sent (r028.170). Panel label: "Text case of the data" (Attribute filter section). `mixed`: Experience Builder's `LOWER(F) = 'value'` clause is sent untouched, always correct, slower on large non-hosted layers. `upper`: bare field, value uppercased, correct only for data stored in uppercase. `lower`: bare field, value lowercased, correct only for data stored in lowercase. Optional and never in `DEFAULT_QUERY_ITEM`: a query with nothing saved runs as `upper`, exactly as before r028.170, and an invalid saved value also runs as `upper` and logs a BUG line on every search. New queries are saved as `mixed`. Read at runtime from the query item passed to `generateQueryParams`, not through a singleton getter. |
+
+**`textCaseMode` upgrade and write rules.**
+- An existing app with mixed-case data stays broken after upgrading, because its queries have no saved mode and run as `upper`. Each affected query has to be opened in settings and set to "Mixed case (always correct)" by its author. Since r028.171, opening the query shows a warning under the dropdown when the mode would miss values, the widget's settings show the line "N of your queries have no saved text case mode and run as All uppercase.", and "Check all queries" lists a result per query. Nothing is saved until the author clicks a switch button, and the live app is not checked (TODO #49). To spot one by hand: "is" or "contains" finds nothing while "is any of" finds the record.
+- A mode is written only on an author action: a new query (`mixed`), a change to the set of filter fields (`mixed`), a different data source (`mixed`; another view of the same layer keeps the mode), a rebind (`mixed` on every rebound query), a duplicate or copy to another widget (the source's value, including none), or the author picking a value in the dropdown. Opening a query writes nothing. The author can set a query back to Uppercase if the data is all uppercase.
+- Only `LOWER(F) = '...'` and `LOWER(F) LIKE '...'` are rewritten in `upper` and `lower`. "Is any of", "is not" and "does not contain" stay wrapped in every mode. The mode has no effect on layers that are not case sensitive (ArcGIS Online hosted layers).
+- **Text case check (r028.171).** Settings checks the data and advises; it writes nothing itself. A switch button under the dropdown writes the offered mode (log reason `advice`); a switch in Check all queries writes one query or, with "Switch N queries to Mixed case", every warned query in one config update (log reason `check-all`). A count of 0 means "this mode finds every value on this layer", not "the values are stored in that case". The live app makes no check.
+- See FLOW-02 (runtime step), FLOW-07 (settings control, write rules and the check) and CFG-04 (key trace B67).
 
 ---
 

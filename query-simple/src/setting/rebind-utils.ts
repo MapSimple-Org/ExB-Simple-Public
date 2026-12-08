@@ -279,6 +279,11 @@ export function applyRebinding (
     // Deep clone the affected item
     const updated: QueryItemType = JSON.parse(JSON.stringify(item))
 
+    // r028.170 (BUG-TEXT-CASE-001): the query now points at another layer, whose text
+    // may be stored in any case. 'mixed' is always correct; the author can choose a
+    // faster mode afterward. Applies to queries with no saved mode too.
+    updated.textCaseMode = 'mixed'
+
     // 1. Swap useDataSource
     updated.useDataSource = {
       ...newUseDataSource,

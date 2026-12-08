@@ -128,7 +128,7 @@ configuration.
 |---|---|---|
 | Label | Layer name | Display name on the query tab (e.g., "Parcel Number"). |
 | Icon | None | Optional icon shown next to the label. |
-| Short ID | Blank | Lets a URL trigger this query: `#shortid=VALUE` or `?shortid=VALUE`. Case-sensitive — the URL key must match the configured value exactly. Must be unique. |
+| Short ID | Blank | Lets a URL trigger this query: `#shortid=VALUE` or `?shortid=VALUE`. Not case-sensitive: `#PIN=`, `#pin=`, and `?Pin=` all match a Short ID of `pin` (the value is used exactly as typed). Must be unique ignoring case; the panel warns on a duplicate. |
 | Group ID | Blank | Groups queries that share a heading in the tab list. Case-sensitive. |
 | Search by | Blank | Plain-language label used as the query's display name in the runtime dropdown and as the popup/result title. Overrides the layer/field name. (Config key: `searchAlias`.) |
 | Display order | None | Whole number ordering queries *within a group* (lower first). Only appears once a Group ID is set; clearing the Group ID clears it. |
@@ -149,6 +149,7 @@ configuration.
 | Setting (panel label) | Default | What it does |
 |---|---|---|
 | Attribute filter | — | The SQL/field search for this query (same as Esri's Query widget). |
+| Text case of the data | Mixed case (new queries) | How the searched text is stored: Mixed case (always correct), All uppercase (faster), or All lowercase (faster). Queries saved before r028.170 have no saved choice and behave as All uppercase. Pick uppercase or lowercase only if every value in the searched fields is stored that way. No effect on ArcGIS Online hosted layers. "Is any of" works in every mode. Since r028.171 the data is checked when the filter is opened and a note appears under the dropdown (warning, suggestion, "Could not check" or "Nothing to check"), with a **Detect** button to check again. Nothing is saved without a click. The widget settings also have **Check all queries**. |
 | Spatial filter | — | The spatial search options (same as Esri's Query widget). |
 | Typeahead suggestions | Off | Real-time value suggestions as the user types in a free-form input. Per query. |
 | Minimum characters | 2 | (Typeahead) Characters typed before suggestions appear (1–10). |
@@ -195,4 +196,4 @@ Append these to the app URL to trace behavior in the browser console:
 
 ---
 
-*Companion to `QUERYSIMPLE_CONFIGURATION_GUIDE.md`. Defaults reflect r028.131.*
+*Companion to `QUERYSIMPLE_CONFIGURATION_GUIDE.md`. Defaults reflect r028.131, plus the text case setting added in r028.170 and its data check added in r028.171.*

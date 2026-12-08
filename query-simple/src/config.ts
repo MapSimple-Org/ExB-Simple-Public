@@ -122,8 +122,22 @@ export enum SymbolType {
   CustomSymbol = 'CustomSymbol',
 }
 
+/**
+ * r028.170 (BUG-TEXT-CASE-001): how a query's text search is cased before it is sent.
+ * 'mixed' sends ExB's clause untouched (always correct). 'upper' and 'lower' send the
+ * bare field with the value cased, which is faster on large layers and correct only
+ * when the stored values are in that case. See runtime/text-case.ts.
+ */
+export type TextCaseMode = 'upper' | 'lower' | 'mixed'
+
 export interface QueryItemType {
   configId: string
+  /** r028.170: absent on queries saved before r028.170, which run as 'upper' (the
+   *  behavior they always had). Written as 'mixed' when a query is created, when its
+   *  filter fields or data source change, and on rebind. NEVER add this to
+   *  DEFAULT_QUERY_ITEM: the defaults are spread over every query, and a default
+   *  would silently change every existing query. */
+  textCaseMode?: TextCaseMode
   icon?: IconResult
   name?: string
   displayLabel?: boolean
@@ -145,13 +159,11 @@ export interface QueryItemType {
   spatialInteractiveBufferUnit?: UnitType
   spatialRelations?: SpatialRelation[]
   spatialRelationUseDataSources?: UseDataSource[]
-  spatialRelationEnableSelectTool?: boolean
   spatialRelationEnableBuffer?: boolean
   spatialRelationBufferDistance?: number
   spatialRelationBufferUnit?: UnitType
   spatialIncludeRuntimeData?: boolean
   resultListDirection?: ListDirection
-  resultPagingStyle?: PagingType
   resultFieldsType?: FieldsType
   resultTitleFields?: string[]
   resultTitleExpression?: string
@@ -163,16 +175,9 @@ export interface QueryItemType {
    *  resultDisplayFields (which stays string[]); a field absent from this map falls
    *  back to the schema alias, then the field name. Empty/whitespace = no override. */
   resultFieldAliases?: { [fieldName: string]: string }
-  resultSymbolType?: SymbolType
-  resultCustomSymbol?: any
-  resultAllowChangeSymbol?: boolean
   resultExpandByDefault?: boolean
   resultSelectMode?: ResultSelectMode
-  allowExport?: boolean
   sortOptions?: OrderByOption[]
-  itemSizeMap?: {
-    arrangementHorizontalPopper?: SizeMap
-  }
   // Grouping fields
   groupId?: string
   groupDisplayName?: string
@@ -209,10 +214,6 @@ export interface SettingConfig {
   arrangeWrap?: boolean
   resultListDirection?: ListDirection
   resultPagingStyle?: PagingType
-  /** r027.079: Default page size used by QueryTaskList / QueryTaskListInline.
-   *  Already consumed at widget.tsx:1388/1427/1479; field declaration was
-   *  missing from SettingConfig and surfaced as TS2339 under stricter checking. */
-  defaultPageSize?: number
   lazyLoadInitialPageSize?: number
   highlightMapWidgetId?: string // Map widget ID to use for graphics layer highlighting
   // Graphics Layer Symbology Configuration

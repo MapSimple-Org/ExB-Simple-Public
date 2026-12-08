@@ -61,15 +61,16 @@ query items in one operation.
       +-- Fields differ --------> Field mapping table (manual or skip)
       |
       v
- applyRebinding() deep clones + remaps items       <- rebind-utils.ts:267-338
+ applyRebinding() deep clones + remaps items       <- rebind-utils.ts:267-343
       |
       v
- updateConfigForOptions(['queryItems', ...,         <- rebind-tool.tsx:259
+ updateConfigForOptions(['queryItems', ...,         <- rebind-tool.tsx:265
    { dsUpdateRequired: true }])
       |
       v
- getAllDataSources() rebuilds useDataSources         <- setting.tsx
-   from current query items only
+ getAllDataSources() rebuilds useDataSources         <- setting.tsx:243-246
+   from each item's useDataSource plus its
+   spatialRelationUseDataSources
       |
       v
  Old DS excluded -- no query items reference it
@@ -81,7 +82,13 @@ query items in one operation.
 
 When the settings panel renders, each query item mounts a `DataSourceTip`
 component. If the underlying layer is missing or inaccessible,
-`DataSourceTip` fires `onStatusChange(false)`.
+`DataSourceTip` fires `onStatusChange(false)`. That callback only runs from
+the framework `DataSourceComponent` handlers (data-source-tip.tsx:41-58 and
+:65-69), and the component is mounted only when `useDataSourceExists` finds
+the id in the widget JSON `useDataSources` (data-source-tip.tsx:37, :105;
+use-ds-exists.tsx:21-22). An id absent from that array shows the error icon
+(data-source-tip.tsx:77-80) but fires no callback, so it is not counted in
+the banner total.
 
 **query-item-list.tsx:49-66** -- Broken DS tracking:
 
@@ -178,7 +185,8 @@ When the user selects a new target DS via `DataSourceSelector`,
  analyzeRebinding(oldDsId, newFieldNames, queryItems)
       |
       v
- For each query item where useDataSource.dataSourceId === oldDsId:
+ For each query item where
+   (useDataSource.dataSourceId ?? useDataSource.mainDataSourceId) === oldDsId:
       +-- Record index in affectedIndices
       +-- extractFieldReferences(item) --> union into allOldFields
       |
@@ -220,10 +228,11 @@ All extracted field names are collected into a `Set<string>` for deduplication.
 
 ---
 
-## 4. Apply Flow (rebind-utils.ts:267-338)
+## 4. Apply Flow (rebind-utils.ts:267-343)
 
 `applyRebinding()` processes each query item in the config array. Items whose
-`useDataSource.dataSourceId` does not match `oldDsId` pass through unchanged.
+`useDataSource.dataSourceId` (falling back to `mainDataSourceId` when that is
+nullish, rebind-utils.ts:274) does not match `oldDsId` pass through unchanged.
 Affected items are deep-cloned via `JSON.parse(JSON.stringify(...))` and
 remapped:
 
@@ -232,6 +241,10 @@ remapped:
       |
       v
  For each affected query item (deep clone):
+      |
+      +-- 0. Set textCaseMode = 'mixed' (r028.170)
+      |       rebind-utils.ts:285; applies to every rebound item,
+      |       including one with no saved mode
       |
       +-- 1. Swap useDataSource
       |       new DS reference + fields remapped via fieldMap
@@ -255,7 +268,7 @@ remapped:
       +-- 5b. Remap resultFieldAliases keys (r028.117)
       |       Map keyed by field name; rebuild with
       |       fieldMap[oldName] ?? oldName, value (label) preserved
-      |       (rebind-utils.ts:309-317)
+      |       (rebind-utils.ts:314-322)
       |
       +-- 6. Remap sortOptions
       |       Each opt.jimuFieldName replaced via fieldMap
@@ -269,8 +282,24 @@ remapped:
  Return updated QueryItemType[]
 ```
 
+**Text case (r028.170).** A rebound query points at another layer, whose text may
+be stored in any case, so `applyRebinding()` sets `textCaseMode: 'mixed'` on every
+rebound query (rebind-utils.ts:285), including a query that had no saved mode and
+one that was set to Uppercase or Lowercase before. Mixed is always correct but is
+slower than Uppercase on a large non-hosted layer, so an app rebound to a new web
+map loses the fast path on every rebound query until its author picks another mode
+in the query's Attribute filter section ("Text case of the data"). Items that are
+not affected pass through unchanged and keep their mode. Since r028.171 settings
+checks the data under that dropdown and advises, and the widget's "Text case check"
+section can check every query at once (FLOW-07, Text case check); neither saves a
+mode without a click.
+
+After `applyRebinding()` returns, the Apply handler (rebind-tool.tsx:244-247) logs
+one `text-case-mode-set` event on the `TASK` tag, with reason `rebind`, for each
+item that was changed (`configId`, `mode: 'mixed'`).
+
 For auto-heal mode, `buildIdentityFieldMap()` creates a map where each field
-maps to itself (rebind-utils.ts:344-350). This ensures `applyRebinding()`
+maps to itself (rebind-utils.ts:349-354). This ensures `applyRebinding()`
 still runs the full DS swap logic while leaving field names unchanged.
 
 ---
@@ -282,7 +311,7 @@ triggers cleanup via the config update mechanism:
 
 ```
  updateConfigForOptions(['queryItems', updatedItems,
-   { dsUpdateRequired: true }])                        <- rebind-tool.tsx:259
+   { dsUpdateRequired: true }])                        <- rebind-tool.tsx:265
       |
       v
  setting.tsx receives dsUpdateRequired flag
@@ -290,7 +319,8 @@ triggers cleanup via the config update mechanism:
       v
  getAllDataSources() called
       +-- Iterates current queryItems
-      +-- Builds useDataSourceMap from item.useDataSource references
+      +-- Builds useDataSourceMap from item.useDataSource plus
+      |     item.spatialRelationUseDataSources (setting.tsx:243-246)
       +-- Only DS IDs still referenced by a query item are included
       |
       v
@@ -308,6 +338,21 @@ The `dsUpdateRequired` flag is the sole mechanism for orphan DS cleanup.
 Without it, `getAllDataSources()` would not re-run and the old DS ID would
 remain in the widget's `useDataSources`, causing framework warnings.
 
+The write plumbing behind `updateConfigForOptions` (`config.set`, the
+`useDataSources` rebuild, the `outputDataSources` argument to
+`onSettingChange`) is documented in `CFG-01-DATA-SOURCE-BINDING.md`; this
+flow does not repeat it.
+
+Two neighbours share the same host but are not on the rebind call chain:
+
+- `ds-conflict-guard.tsx` is mounted next to `RebindTool` (setting.tsx:324-328)
+  and recomputes `detectConflict(widgetId, queryItems)` whenever `queryItems`
+  changes (ds-conflict-guard.tsx:198-200), so a rebind write re-runs its
+  detection. Nothing in rebind-tool.tsx:265 -> setting.tsx:97 calls into it.
+- `src/tools/app-config-operations.ts` and `src/tools/builder-operations.ts`
+  are framework extension points registered in `manifest.json:49-60`, not
+  imports of this flow. They are covered in `CFG-11-COPY-AND-TOOLS.md`.
+
 ---
 
 ## 6. Key Patterns and Gotchas
@@ -316,15 +361,20 @@ remain in the widget's `useDataSources`, causing framework warnings.
 `DataSourceTip` calls `onStatusChange` immediately when it mounts, not just
 when status actually changes. If broken DS indices were tracked in state
 (`useState`), each callback would trigger a re-render, remounting the tip,
-firing again -- infinite loop. The fix (r026.023) uses a `useRef<Set>` to
+firing again -- infinite loop. The fix uses a `useRef<Set>` to
 accumulate indices silently, then calls `setBrokenDsCount` only when the set
-size actually changes (query-item-list.tsx:49-66).
+size actually changes (query-item-list.tsx:53-70). The two repo records
+disagree on its version: the code comment at query-item-list.tsx:53 says
+r026.023, `docs/query-simple/CHANGELOG.md:3384` files it under r026.024.
 
 ### DataSourceManager.getDataSource() throws on broken IDs
 Unlike many DataSourceManager methods that return null/undefined for missing
 data, `getDataSource()` can **throw** when the DS ID references a removed
-layer. All calls in the rebind tool are wrapped in try/catch to prevent the
-settings panel from locking up (rebind-tool.tsx:152-156, r026.024).
+layer. The entry-list call is wrapped in try/catch to prevent the settings
+panel from locking up (rebind-tool.tsx:152-156, r026.024). The second call,
+in `handleNewDsSelected` (rebind-tool.tsx:193), is not wrapped; it reads the
+result with optional chaining (`ds?.getSchema?.()`, :194) but a thrown error
+there is not caught in this file.
 
 ### DS resolution is unreliable in settings context
 During initial settings load, child data sources may not be fully hydrated
@@ -347,6 +397,12 @@ config.
 chains (e.g., `| uppercase`, `| dateFormat`) and whitespace around the field
 name are preserved in the output.
 
+### textCaseMode is reset to mixed on every rebound query
+The new layer's stored text may not match the old layer's case, and nothing here
+detects it, so the mode is set to `'mixed'` (always correct) rather than carried
+over. The author can choose Uppercase or Lowercase again afterward. See section 4.
+Since r028.171 the dropdown's check suggests a faster mode when the data allows it.
+
 ### outputDataSourceId is intentionally preserved
 Each query item's `outputDataSourceId` is not changed during rebinding.
 The `getAllDataSources()` rebuild handles updating the output DS metadata
@@ -354,4 +410,38 @@ The `getAllDataSources()` rebuild handles updating the output DS metadata
 
 ---
 
-*Last updated: r028.118 (2026-06-02) -- documented the resultFieldAliases alias-map key remap (r028.117): on rebind, `applyRebinding()` rebuilds the alias map keyed by the new field names (`fieldMap[oldName] ?? oldName`) alongside `resultDisplayFields`, preserving per-field labels (rebind-utils.ts:309-317). Accuracy pass: corrected file line counts (rebind-tool.tsx 517->516, rebind-utils.ts 341->350) and drifted refs (applyRebinding :267-328->:267-338, buildIdentityFieldMap :334-340->:344-350).*
+*Last updated: r028.170 (2026-12-07) -- rebind sets textCaseMode 'mixed' on every rebound query and logs text-case-mode-set (reason rebind); applyRebinding and rebind-tool refs resynced. Prior: r028.118 (2026-06-02) -- documented the resultFieldAliases alias-map key remap (r028.117): on rebind, `applyRebinding()` rebuilds the alias map keyed by the new field names (`fieldMap[oldName] ?? oldName`) alongside `resultDisplayFields`, preserving per-field labels (rebind-utils.ts:309-317). Accuracy pass: corrected file line counts (rebind-tool.tsx 517->516, rebind-utils.ts 341->350) and drifted refs (applyRebinding :267-328->:267-338, buildIdentityFieldMap :334-340->:344-350). Drift corrections 2026-09-12 (review), no code change.*
+
+## Corrections applied 2026-09-12 (flow drift verification)
+
+Anchors are path:line at c8a281d (working tree read; `widgets/` and this doc are identical to that commit). Row numbers refer to `.review/2026-09-12/flow-drift/FLOW-12.md`.
+
+- Doc said `getAllDataSources()` rebuilds `useDataSources` "from current query items only" / "from item.useDataSource references". Code folds each item's `spatialRelationUseDataSources` into the same map alongside `useDataSource`. `widgets/query-simple/src/setting/setting.tsx:243-246`. Section 1 rows for doc lines 71-72 and 292-294.
+- Doc said an item is affected when `useDataSource.dataSourceId === oldDsId`. Code compares `item.useDataSource?.dataSourceId ?? item.useDataSource?.mainDataSourceId`, in both the analysis and the apply pass. `widgets/query-simple/src/setting/rebind-utils.ts:147` and `:274`. Section 1 row for doc line 181 (and the same fallback noted against row 223-228).
+- Doc said "all calls in the rebind tool are wrapped in try/catch". Only the entry-list call is wrapped (`widgets/query-simple/src/setting/rebind-tool.tsx:152-156`); the `handleNewDsSelected` call at `rebind-tool.tsx:193` is not. `grep -n 'getDataSource(' rebind-tool.tsx` returns lines 11 (comment), 150 (comment), 153, 193. Section 1 row for doc lines 323-327; section 2 item 6.
+- Doc said a missing or inaccessible layer makes `DataSourceTip` fire `onStatusChange(false)`. The only `onStatusChange` calls are inside `handleDsInfoChange` and `handleDsCreateFailed` (`widgets/shared-code/mapsimple-common/data-source-tip.tsx:46,49,52,55,68`; `grep -n onStatusChange` on that file lists lines 24,35,46,49,52,55,58,68,69), both wired to `DataSourceComponent` (`:106-111`), which renders only when `dsExists` (`:105`). `dsExists` comes from `useDataSourceExists` (`:37`), a Redux selector over `appConfig.widgets[widgetId].useDataSources` (`widgets/shared-code/mapsimple-common/use-ds-exists.tsx:21-22`). An id absent from that array shows the error icon (`data-source-tip.tsx:77-80`) and fires no callback. Section 1 row for doc lines 82-84; section 2 item 28.
+- Doc attributed the ref fix to r026.023. The code comment at `widgets/query-simple/src/setting/query-item-list.tsx:53` says r026.023; `docs/query-simple/CHANGELOG.md:3384` records the same fix under r026.024. The doc now states both records rather than picking one. The line range inside the same sentence was moved from :49-66 to :53-70 (`brokenDsRef` at `:56`, handler `:58-68`, `hasBrokenDs` `:70`). Section 1 row for doc lines 315-321.
+- Added pointers, not corrections: `CFG-01-DATA-SOURCE-BINDING.md` carries the `updateConfigForOptions` / `updateWidgetJson` write sites (its line 24 cites `setting.tsx:97-116`); `ds-conflict-guard.tsx` is reached by mount adjacency only (`setting.tsx:324-328`, recompute at `ds-conflict-guard.tsx:198-200`, its own write at `:203-212`); `src/tools/app-config-operations.ts` and `src/tools/builder-operations.ts` are manifest extension points (`widgets/query-simple/manifest.json:49-60`) documented in `CFG-11-COPY-AND-TOOLS.md`. I did not find an import of either tools file under `widgets/query-simple/src` outside `src/tools/` (`grep -rn --include='*.ts' --include='*.tsx' 'builder-operations\|app-config-operations' widgets/query-simple/src | grep -v '/tools/'`, no lines, exit 1; control: the same pattern matches `manifest.json:53` and `:58`). Section 2 items 32 and 33 and the 2f inventory.
+
+## Files on this path (review index, regenerated 2026-09-12 from flow-drift/FLOW-12.md section 5)
+
+Regenerated for the 2026-09 AI code review from the files the drift-verification agent actually followed into while checking this document against head c9ab15d (its report, section 5, "followed into" and "reached that the index lacks" lists; entries the agent marked never reached are excluded). The earlier r028.161 index was built by an import-hop grep and over-named files. A file listed here was read on this path; it is not a claim that a walk sheet has covered it.
+
+| File | Lines |
+|---|---|
+| `widgets/query-simple/src/config.ts` | 290 |
+| `widgets/query-simple/src/setting/ds-conflict-guard.tsx` | 276 |
+| `widgets/query-simple/src/setting/query-item-list.tsx` | 373 |
+| `widgets/query-simple/src/setting/rebind-tool.tsx` | 516 |
+| `widgets/query-simple/src/setting/rebind-utils.ts` | 350 |
+| `widgets/query-simple/src/setting/setting-utils.ts` | 16 |
+| `widgets/query-simple/src/setting/setting.tsx` | 935 |
+| `widgets/query-simple/src/setting/translations/default.ts` | 168 |
+| `widgets/query-simple/src/tools/app-config-operations.ts` | 62 |
+| `widgets/query-simple/src/tools/builder-operations.ts` | 99 |
+| `widgets/shared-code/mapsimple-common.ts` | 23 |
+| `widgets/shared-code/mapsimple-common/data-source-tip.tsx` | 127 |
+| `widgets/shared-code/mapsimple-common/debug-logger.ts` | 245 |
+| `widgets/shared-code/mapsimple-common/use-ds-exists.tsx` | 29 |
+
+Names in the report not resolved to a scope file: `widgets/query-simple/manifest.json`

@@ -220,10 +220,25 @@ If a change alters what ships, it gets a version, even when the change looks tri
 
 ### SQL performance
 
-- **SARGable queries**: avoid wrapping database fields in functions such as `LOWER()`, which
-  defeats index use.
-- **Normalize input, not the column**: perform case-insensitive matching by normalizing the user's
-  input in application code rather than in the `WHERE` clause.
+- **SARGable queries**: wrapping a database field in a function such as `LOWER()` stops the
+  database from using that field's index (measured: about 80 ms per search on an indexed field,
+  count-only queries, 637,000-row non-hosted layer; a lower bound). Avoid the wrap where the data
+  allows. Do not strip it unconditionally.
+- **Text case mode** (r028.170): case-insensitive text search is decided per query by
+  `textCaseMode`, never by a blanket rewrite. "mixed" sends Experience Builder's
+  `LOWER(field) = 'value'` clause untouched and is always correct. "upper" and "lower" send the
+  bare field with the value cased, and are correct only when the stored values are in that case.
+  No saved mode runs as "upper"; new queries are written as "mixed". An unconditional uppercase
+  rewrite returns nothing on mixed-case data: do not re-introduce one. Settings checks the data and
+  advises (r028.171) but never saves a mode without a click.
+- **Quote escaping** (r028.170): escape a value exactly once. Values that go through Experience
+  Builder's SQL builder are escaped by that builder, so `sanitizeQueryInput` and
+  `sanitizeSqlExpression` must not escape quotes. A path that builds its own clause without that
+  builder, such as the typeahead lookups, must escape quotes itself. The text case check's count
+  requests (r028.171) also build their own clause: they place a field name and no value, and the name
+  must pass `isValidFieldName` first. Twice breaks every search
+  with an apostrophe; zero times allows SQL injection. After any Experience Builder upgrade, run
+  the injection suite (TC-64 and TC-64a) before anything else.
 - **Attribute stripping**: request only the fields needed for display, to keep payloads small.
 - **Geometry generalization**: removed as of r028.158. Display queries do not set
   `maxAllowableOffset`; geometry returns at full service precision. Do not reintroduce a blanket
@@ -299,7 +314,9 @@ extracted testable units.
 ### Config and runtime stay separate
 
 Esri's Hook and Shell split: `setting.tsx` writes configuration, runtime reads it through the
-singleton and never modifies it, and settings code never handles runtime logic.
+singleton and never modifies it, and settings code never handles runtime logic. One recorded exception (r028.171): QuerySimple's settings
+may make read-only count requests against a query's layer, for the text case check only. No other data
+request from settings, and nothing in the live app.
 
 ### Documentation ships with the work
 

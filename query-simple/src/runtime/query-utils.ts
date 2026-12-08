@@ -1,3 +1,4 @@
+// AI-ASSESS R1 c8a281d deep-read AC 2026-09-13 (baseline, not approval)
 import {
   type FeatureLayerDataSource,
   type ImmutableObject,
@@ -16,6 +17,7 @@ import { getFieldInfosInPopupContent, createQuerySimpleDebugLogger, substituteTo
 import { loadArcGISJSAPIModules } from 'jimu-arcgis'
 import { extractFieldTokens } from './markdown-template-utils'
 import { isSqlClause } from './sql-clause-utils'
+import { resolveTextCaseMode, applyTextCaseMode } from './text-case'
 import type FeatureLayer from '@arcgis/core/layers/FeatureLayer'
 import type PopupTemplate from '@arcgis/core/PopupTemplate'
 import type Layer from '@arcgis/core/layers/Layer'
@@ -284,13 +286,34 @@ export function isQueryInputValid (input: any, isList: boolean = false): boolean
 }
 
 /**
- * Sanitizes user input for query tasks.
- * 1. Strips leading and trailing whitespace.
- * 2. Prevents basic SQL injection by escaping single quotes.
- * 3. Handles empty or whitespace-only strings.
- * 
+ * Prepares one search value for Experience Builder's SQL builder.
+ *
+ * WHAT IT DOES NOW (r028.170):
+ *   1. Returns null when the input is not a string, or is empty.
+ *   2. Trims leading and trailing whitespace.
+ *   3. Returns null when nothing is left after trimming.
+ *   Every other character is passed through unchanged.
+ *
+ * IT DOES NOT ESCAPE APOSTROPHES. Do not add that here.
+ *
+ * WHERE THE INJECTION PROTECTION LIVES: every value that passes through this
+ * function is handed to Experience Builder's SQL builder
+ * (dataSourceUtils.getArcGISSQL, called from generateQueryParams). That builder
+ * escapes the value and keeps it inside one quoted literal. That is the
+ * protection on these paths; this function adds none. Tests TC-64 and TC-64a
+ * prove it against the real builder, and must be run first after any Experience
+ * Builder upgrade.
+ *
+ * ANY NEW PATH that builds a where clause WITHOUT that builder must escape
+ * quotes for itself, as the typeahead lookups do in suggest-utils.ts. Do not
+ * route such a path through this function and assume it is safe.
+ *
+ * Why it stopped escaping: it used to double each apostrophe, and the builder
+ * doubled it again, so a typed o'brien reached the service with four quotes
+ * and never matched (BUG-TEXT-CASE-001, brief docs/specs/TEXT_CASE_BRIEF.md).
+ *
  * @param input - The raw user input string
- * @returns Sanitized string or null if input is empty
+ * @returns The trimmed string, or null if input is empty
  */
 export function sanitizeQueryInput (input: string | null | undefined): string | null {
   if (!input || typeof input !== 'string') {
@@ -302,15 +325,34 @@ export function sanitizeQueryInput (input: string | null | undefined): string | 
     return null
   }
   
-  // Basic SQL escaping: replace single quotes with double single quotes
-  return trimmed.replace(/'/g, "''")
+  // No quote escaping here. See the comment above this function.
+  return trimmed
 }
 
 /**
- * Sanitizes all values within an IMSqlExpression object.
- * 
+ * Prepares every value in a SQL expression for Experience Builder's SQL builder.
+ *
+ * WHAT IT DOES NOW (r028.170): passes each text value through
+ * sanitizeQueryInput, which trims it (and returns null for an empty one).
+ * A plain string value is handled directly; in a list, every item that has a
+ * string `value` is handled and its other keys, such as `label`, are left as
+ * they are. Numbers, nulls, parts that are not single clauses, and field names
+ * and operators are not touched. Returns the same object when nothing changed.
+ *
+ * IT DOES NOT ESCAPE APOSTROPHES. Do not add that here.
+ *
+ * WHERE THE INJECTION PROTECTION LIVES: the expression this returns is handed
+ * to Experience Builder's SQL builder (dataSourceUtils.getArcGISSQL, called
+ * from generateQueryParams), which escapes each value and keeps it inside one
+ * quoted literal. That builder is the protection on these paths. Its one caller
+ * is the search form's submit (query-task-form.tsx), which every form-driven
+ * path uses: typed text, pick lists, typeahead picks, and deep links.
+ *
+ * ANY NEW PATH that builds a where clause WITHOUT that builder must escape
+ * quotes for itself, as the typeahead lookups do in suggest-utils.ts.
+ *
  * @param sqlExpr - The raw SQL expression object
- * @returns A new sanitized IMSqlExpression object
+ * @returns The prepared expression (the same object when nothing changed)
  */
 export function sanitizeSqlExpression (sqlExpr: IMSqlExpression): IMSqlExpression {
   if (!sqlExpr || !sqlExpr.parts) {
@@ -586,24 +628,55 @@ export function generateQueryParams (
     outFields: outputFields
   } as any)
 
-  // PERFORMANCE OPTIMIZATION: Universal SQL Optimizer
-  // We normalize the user's input to UPPERCASE to ensure case-insensitivity while 
-  // unwrapping any LOWER() function around the field name. This allows the database 
-  // to use its attribute indexes (SARGable query).
-  if (mergedQueryParams.where && mergedQueryParams.where.includes('LOWER(')) {
-    const optimizedWhere = mergedQueryParams.where.replace(/LOWER\(([^)]+)\)\s*(=|LIKE)\s*'([^']*)'/gi, (match, field, operator, value) => {
-      // Normalize both sides to UPPERCASE. This works for ANY field name.
-      // We keep the field name "naked" so the index is used.
-      return `${field} ${operator} '${value.toUpperCase()}'`
-    })
-    
-    if (optimizedWhere !== mergedQueryParams.where) {
+  // TEXT CASE (r028.170, BUG-TEXT-CASE-001; replaces the unconditional
+  // "Universal SQL Optimizer" of r017.39).
+  // ExB writes a case-insensitive text clause as LOWER(F) = 'value'. The query's
+  // textCaseMode decides what is sent: 'mixed' leaves ExB's clause alone (always
+  // correct), 'upper' and 'lower' send the bare field with the value cased so the
+  // database can use the field's index (correct only for data stored in that case).
+  // A query with no saved mode runs as 'upper', exactly as before r028.170.
+  // The rewrite itself lives in text-case.ts and reads the clause properly, so an
+  // apostrophe in the value or clause-shaped text inside a value is handled.
+  if (typeof mergedQueryParams.where === 'string') {
+    const original = mergedQueryParams.where
+    const savedMode = (queryItem as any)?.textCaseMode
+    const configId = (queryItem as any)?.configId
+    const { mode, source } = resolveTextCaseMode(savedMode)
+
+    if (source === 'invalid') {
+      // A hand-edited or corrupted value. It runs as 'upper' so nothing changes
+      // for the app, and it is reported every time so the typo is not silent.
+      debugLogger.log('BUG', {
+        bugId: 'BUG-TEXT-CASE-INVALID-MODE',
+        category: 'QUERY-EXEC',
+        description: 'Query has a saved textCaseMode that is not upper, lower or mixed. Running as upper.',
+        configId,
+        value: savedMode
+      })
+    }
+
+    const sent = applyTextCaseMode(original, mode)
+    const changed = sent !== original
+
+    if (useAttributeFilter && sqlExpr?.sql) {
+      debugLogger.log('TASK', {
+        event: 'text-case-applied',
+        configId,
+        mode,
+        source,
+        original,
+        sent,
+        changed
+      })
+    }
+
+    if (changed) {
       debugLogger.log('TASK', {
         event: 'sql-optimized',
-        original: mergedQueryParams.where,
-        optimized: optimizedWhere
+        original,
+        optimized: sent
       })
-      mergedQueryParams.where = optimizedWhere
+      mergedQueryParams.where = sent
     }
   }
 
