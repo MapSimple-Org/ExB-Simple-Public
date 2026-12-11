@@ -7,6 +7,72 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 > **Archive**: For releases r001-r021, see [CHANGELOG_ARCHIVE_r001-r021.md](docs/archive/CHANGELOG_ARCHIVE_r001-r021.md)
 
+## [1.20.0-r028.177] - 2026-12-11 - Typeahead ignores a box that holds only spaces
+
+Reported by Adam during his manual pass of r028.175. Record, research and ruling: `docs/bugs/BUG-SUGGEST-WHITESPACE-001.md`. On `feature/query-required-wording`, not merged.
+
+### Fixed
+- **Typing only spaces no longer opens the suggestion list or sends a lookup,** whatever the query's minimum characters setting is. The Search button already treated a spaces-only box as empty; the typeahead counted the spaces toward its minimum, so with a minimum of 2 the second space sent a request and showed "No matches found". Both now give the same answer.
+- **Unchanged:** once the box has a real character, the length is counted as typed (a space plus a character meets a minimum of 2) and the text is looked up exactly as typed, untrimmed.
+
+### Added
+- `shouldSuggestForInput` in `suggest-utils.ts`, the one rule for whether typed text starts a lookup. `input-ignored-whitespace` on the `SUGGEST` debug tag.
+
+### Docs
+- **Configuration guide: "When Search is blocked, and when it is not".** The rule (at least one value, any box), why a filter with a pick list is never blocked, and that the builder's Show "- All -" option checkbox only shows or hides the entry. No behavior changed; Adam ruled against making a hidden "- All -" require a selection. The cases were run in `apps/9` (text, number, date, pick list; AND and OR) and are recorded in `docs/specs/QUERY_REQUIRED_MARKER_BRIEF.md`.
+
+### Tests
+- `tests/suggest-should-suggest.test.ts`, SW-01 to SW-61, by a separate agent from the bug doc alone, before any code (61 failed, the function did not exist). After: all pass, unmodified. Full suite: 56 suites, 2059 tests, all passing. Type check: 466 errors, identical to the baseline.
+
+## [1.20.0-r028.176] - 2026-12-10 - The blocked-line alert has no icon
+
+After Adam's manual pass of r028.175: "I am not sure we need the caution sign, the box, the shake are probably enough." Then: "Drop the icon." Ruling W15 in `docs/specs/QUERY_REQUIRED_MARKER_BRIEF.md`. On `feature/query-required-wording`, not merged.
+
+### Changed
+- **Query tab: the alert shown on a blocked Search or Enter press has no warning icon.** It is the same sentence in bold, in the outlined box with the pale fill, with one shake per press. Weight and outline still carry it without color (WCAG 1.4.1). The layout rules that only served the icon were removed with it.
+
+### Tests
+- The brief was corrected first. A separate agent then revised seven tests in `tests/query-blocked-alert.test.tsx` (RH-31, RH-32, RH-34) to assert that no icon element and no `calcite-icon` is rendered in the alert state; each is marked with a dated comment. Before the code change: 7 failed, 55 passed. After: all 62 pass. Full suite: 55 suites, 1998 tests, all passing. Type check: 466 errors, identical to the baseline.
+
+## [1.20.0-r028.175] - 2026-12-10 - Query tab says why Search is blocked, in a line above the boxes
+
+Brief, research, reviews and rulings: `docs/specs/QUERY_REQUIRED_MARKER_BRIEF.md`. Screenshots: `docs/specs/QUERY_REQUIRED_MARKER_BRIEF-evidence/`. On `feature/query-required-wording`, not merged, awaiting Adam's manual pass.
+
+Reported on the Esri Community against r028.174: a filter with two typed boxes showed "REQUIRED" beside the first box, which reads as "the first box is mandatory". The rule has always been "fill in at least one". Separately, on iMap (r028.157, QuerySimple in a Drawer) pressing Search or Enter on an empty form showed nothing: the popup that explains a blocked Search was not drawn there. Reproduced in the local KC app.
+
+### Changed
+- **Query tab: one line of text above the boxes says why Search will not run.** One typed box: "Enter a value to search". Two or more typed boxes: "Enter at least one value to search". It is shown from the start whenever Search is blocked for empty input, and goes the moment any box has a value. 13px, medium weight, amber `#b45309`, sentence case: the size of the box labels and of the "Each query replaces previous results." note (measured).
+- **The "REQUIRED" tag is gone from the Query tab.** It was drawn with CSS on the first clause's label, said the wrong thing for several boxes, was not reliably exposed to assistive technology, and was not drawn at all when the first clause was hidden or unlabelled.
+- **The refusal popup is gone from the Query tab, and the line answers a blocked press.** Until Search or Enter is pressed the line is a quiet notice. On a blocked press it becomes an alert in the same place: a warning icon, bold text and an outlined box with a pale fill, and it shakes once, on that press and on every further one. The icon, weight and outline carry it without color. The shake does not run for users who ask for reduced motion. It stays an alert until a box has a value; emptied again, the line returns as a notice. The press is still announced to screen readers and logged, and keyboard focus is no longer moved out of the text box.
+- **"The data source is still loading. Try again in a moment."** now appears in the line's place, after Search or Enter is pressed while the layer is not ready, until it is ready.
+- **The boxes' group points at the line** (`aria-describedby`) while it is shown, so assistive technology can read the rule on entering the group. Esri's inputs and labels are not modified.
+- **Spatial tab: the "Required" tag is sentence case.** The uppercase rule was removed from the shared style. Same text, size, weight and color. Nothing else on the Spatial tab changed, including its popups.
+
+### Not changed
+- When Search is blocked. No existing app searches differently.
+- A filter that contains a dropdown or a grouped set is still never blocked, and with everything empty still runs with no filter.
+- There is still no setting that turns the block off.
+
+### Added
+- `getQueryRequiredHint` and `getQueryFormLineKey` in `src/runtime/block-reason-utils.ts` (pure). Existing exports, including `QUERY_FORM_REASON_I18N`, are unchanged.
+- String `qsEnterAtLeastOneValue`. `searchBlockedNoValue` and `searchBlockedLoading` are reused unchanged. `qsRequiredMarker` stays for the Spatial tab.
+- Logs, `FORM` tag: `blocked-line` (`configId`, `line`, `state`: `notice` or `alert`) on mount and whenever the line or its state changes; `search-refused` gains `hint` (`single` or `multiple`) and `press` (the count of blocked presses since the line last went away).
+
+### Tests
+- Authored cold-room from the brief by a separate agent, run before any code (61 failed, 64 passed: the 32 existing tests in `block-reason-utils.test.ts` plus 32 absence cases). `block-reason-utils.test.ts` gained RH-01 to RH-07 (appended, existing tests untouched); new `query-blocked-line.test.tsx` holds RH-10 to RH-22.
+- The alert state (brief W14) has its own cold-room file, `query-blocked-alert.test.tsx` (RH-30 to RH-39, 62 tests): 37 failed and 25 passed before the code, all 62 pass after.
+- After the build 185 of the 187 new tests passed. Two failed and were left unedited until a cold-room review and Adam's approval; a separate agent then revised those two assertions and all 187 pass:
+  - **RH-10 "the line is the first child of the group".** The brief said "first child inside the existing group". The mockups Adam approved show the line under the "Attribute filter" title and above the boxes, and that is what was built. The brief's sentence was wrong, not the build.
+  - **RH-22 "font-size: 11px".** The test author invented the literal `11px`; the style is `0.6875rem` (11px at the default root size) and was not changed. The author reported this and could not correct its own file.
+- Full suite: 55 suites, 1998 tests, all passing. No test that passed before fails now. Type check: 466 errors, identical to the baseline, none in MapSimple widgets.
+- Seen in the built widget, headless, at r028.175: `apps/9` (floating panel), `apps/1` (controller panel docked right, where the popup never drew) and `apps/7` (the iMap template, widget in the pull-out side panel) all show the line at 13px with no tag and no popup; `apps/9` with a two-box query shows "Enter at least one value to search"; Enter leaves focus in the box; typing removes the line; the Spatial tab tags read "Required".
+
+### Files touched
+- `src/runtime/query-task-form.tsx`, `src/runtime/block-reason-utils.ts`, `src/runtime/required-marker-style.ts`, `src/runtime/translations/default.ts`, `src/version.ts`
+- `tests/block-reason-utils.test.ts`, `tests/query-blocked-line.test.tsx`, `tests/query-blocked-alert.test.tsx`
+
+---
+
 ## [1.20.0-r028.174] - 2026-12-07 - Text case help text wording
 
 ### Changed

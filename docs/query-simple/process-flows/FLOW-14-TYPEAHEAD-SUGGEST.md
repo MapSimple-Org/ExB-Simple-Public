@@ -41,7 +41,8 @@ User types in free-form input
   v
 [input event captured] -----> useSuggest: dispatch SET_QUERY
   |                                 |
-  |                          query.length < minChars?
+  |                          shouldSuggestForInput(typed, minChars) false?
+  |                          (only spaces, or shorter than minChars as typed)
   |                              yes --> status: idle, popover closed
   |                              no  --> status: debouncing
   |                                         |
@@ -206,7 +207,7 @@ the runtime transformation only. Anchors re-read at c8a281d.
 | Fixed clauses joined | `sqlExprObj.logicalOperator` (default `AND`) | joined into `additionalWhere` | `:185-188` |
 | Typed-clause field name (`fetchSuggestions`) | `options.fieldName` from `detectFreeFormInput` (`:166`) | `isValidFieldName` check; on failure logs `fetch-rejected` and returns `[]`; otherwise unquoted in `UPPER(field)`, `outFields`, and `orderByFields` | `:288-295`, `:341`, `:358`, `:362` |
 | Typed-clause LIKE pattern | `options.operator` | CONTAINS and DOES_NOT_CONTAIN `'%q%'`; ENDS_WITH `'%q'`; everything else including null `'q%'` | `:329-340` |
-| Typed value | `options.query` (the DOM input value) | `.replace(/'/g, "''").toUpperCase()`; no trim, no length cap, `%` and `_` pass through; `minChars` gate is upstream in `useSuggest.ts:258` | `:327` |
+| Typed value | `options.query` (the DOM input value) | `.replace(/'/g, "''").toUpperCase()`; no trim, no length cap, `%` and `_` pass through; the gate is upstream in `useSuggest.ts:270`: `shouldSuggestForInput` (r028.177), which refuses a spaces-only box whatever `minChars` is and otherwise counts the length as typed | `:327` |
 | Combination | | `(typed) AND (additionalWhere)`, literal `AND` regardless of `logicalOperator` | `:344-346` |
 | Send | | `createQuery()`, `queryObj.where = where`, `outFields`, `returnGeometry=false`, `returnDistinctValues=true`, `num=limit`, `orderByFields`; then `featureLayer.queryFeatures(queryObj)` | `:356-364` |
 
@@ -259,7 +260,7 @@ positioning data (rectBottom, spaceBelow, computedMaxHeight, isMobile).
 
 ---
 
-*Last updated: r028.173 (2026-12-07) -- desktop takes the Popper path inside a transformed ancestor (floating panel); input from a non-target text box is ignored. Prior: r028.170 (2026-12-07) -- added the relation to the text case step under Suggest WHERE Clause Builders; the typeahead's own clauses and escaping are unchanged. Prior: r028.118 (2026-06-02) -- accuracy audit: Enter-guard line ref, maxHeight floor, Tab key row. Drift corrections 2026-09-12 (review), no code change.*
+*Last updated: r028.177 (2026-12-11): a box holding only spaces never starts a lookup (`shouldSuggestForInput` in `suggest-utils.ts`, logged as `input-ignored-whitespace` on the SUGGEST tag); text with a real character is counted and looked up as typed (BUG-SUGGEST-WHITESPACE-001). Prior: r028.173 (2026-12-07) -- desktop takes the Popper path inside a transformed ancestor (floating panel); input from a non-target text box is ignored. Prior: r028.170 (2026-12-07) -- added the relation to the text case step under Suggest WHERE Clause Builders; the typeahead's own clauses and escaping are unchanged. Prior: r028.118 (2026-06-02) -- accuracy audit: Enter-guard line ref, maxHeight floor, Tab key row. Drift corrections 2026-09-12 (review), no code change.*
 
 ## Corrections applied 2026-09-12 (flow drift verification)
 

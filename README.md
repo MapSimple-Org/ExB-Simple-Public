@@ -2,8 +2,8 @@
 
 Custom widgets for ArcGIS Experience Builder Developer Edition. Built for performance, deep-linking, and advanced result management.
 
-**Current Version**: QS `1.20.0-r028.174` | FS `1.20.0-r005.026`
-**Latest Update**: Text search works on mixed-case data, searches with an apostrophe work, Short IDs in links ignore letter case, typeahead list position fixed in floating panels (December 7, 2026)
+**Current Version**: QS `1.20.0-r028.177` | FS `1.20.0-r005.026`
+**Latest Update**: The Query tab says in plain words why Search is blocked, in place of the "REQUIRED" tag and popup; typeahead ignores a box holding only spaces (December 11, 2026)
 
 ## Key Differentiators (Why QuerySimple?)
 
@@ -16,6 +16,24 @@ QuerySimple is designed to solve the common pain points of the standard Experien
 - **Persistence & Restoration**: Selections are maintained even when the identify tool is used, ensuring users never lose their search context.
 
 ---
+
+## What's New (r028.177 + r005.026, December 11, 2026)
+
+> Full release notes: [RELEASE_QS-r028.177_FS-r005.026](docs/releases/RELEASE_QS-r028.177_FS-r005.026.md)
+
+A small follow-up release. No setting changed and there is nothing to do after you update.
+
+### The Query tab says why Search is blocked
+
+A "REQUIRED" tag beside the first text box read as "the first box is mandatory". The rule has always been "enter at least one value", and any box will do. The tag is gone. When every box in a filter is empty, a line above the boxes now says **Enter a value to search** (one box) or **Enter at least one value to search** (several), and goes away as soon as any box has a value. Pressing Search or Enter on the empty form turns the line into an alert in place: bold, outlined, with one short shake (no shake when your system is set to reduce motion). The popup that used to explain a blocked Search is gone from this tab; it was not drawn in some layouts. Built to WCAG 2.2 guidance: real text, not dependent on color, announced to screen readers, and focus stays in the box.
+
+### When Search is blocked, and when it is not
+
+The rule did not change, but it is now written down in [Settings at a Glance](docs/user-guide/SETTINGS_AT_A_GLANCE.md), under "Runtime behaviors". A filter with only typed boxes blocks an empty Search. A filter that includes a pick list never does: an untouched pick list means "all", so an empty search returns every record the layer allows. The **Show "- All -" option** checkbox in the SQL Expression Builder only shows or hides that entry; it does not make a selection required. There is no setting that turns the block on or off.
+
+### Typeahead ignores a box that holds only spaces
+
+Typing only spaces used to open the suggestion list with "No matches found" while Search stayed blocked. Both now treat a spaces-only box as empty.
 
 ## What's New (r028.174 + r005.026, December 7, 2026)
 

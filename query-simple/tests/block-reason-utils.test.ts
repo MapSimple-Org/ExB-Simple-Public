@@ -250,3 +250,143 @@ describe('SPATIAL_REASON_I18N', () => {
     expect(SPATIAL_REASON_I18N['no-layers']).toBe('spatialBlockedNoLayers')
   })
 })
+
+// Cold-room acceptance tests RH-01 to RH-07 for docs/specs/QUERY_REQUIRED_MARKER_BRIEF.md.
+// Authored from the brief only. Do not edit to make them pass.
+// The new functions are reached through require so the pre-existing tests above keep running
+// even while the new exports do not exist yet.
+import { Immutable as rhImmutable } from 'jimu-core'
+
+const rhMod: any = require('../src/runtime/block-reason-utils')
+const rhHint = (expr: unknown, valid: boolean): any => rhMod.getQueryRequiredHint(expr, valid)
+const rhLine = (ready: boolean, hint: string, refused: boolean): any => rhMod.getQueryFormLineKey(ready, hint, refused)
+
+const rhTyped = (extra: any = {}): any => ({
+  type: 'SINGLE',
+  jimuFieldName: 'NAME',
+  operator: 'STRING_OPERATOR_IS',
+  valueOptions: { isValid: true, sourceType: 'USER_INPUT', inputEditor: 'TEXT_BOX', value: null },
+  displayType: 'USE_ASK_FOR_VALUE',
+  ...extra
+})
+const rhExpr = (parts: any[]): any => ({ logicalOperator: 'AND', sql: '', displaySQL: '', parts })
+
+describe('RH-01 getQueryRequiredHint with a valid form', () => {
+  it('RH-01 is none for a valid form with typed boxes', () => {
+    expect(rhHint(rhExpr([rhTyped(), rhTyped()]), true)).toBe('none')
+  })
+  it('RH-01 is none for a valid form with one typed box', () => {
+    expect(rhHint(rhExpr([rhTyped()]), true)).toBe('none')
+  })
+  it('RH-01 is none for any expression shape when valid (null, undefined, empty, junk)', () => {
+    for (const e of [null, undefined, {}, rhExpr([]), 'x', 5, { parts: 'x' }, rhExpr([null, 3, 'a'])]) {
+      expect(rhHint(e, true)).toBe('none')
+    }
+  })
+})
+
+describe('RH-02 getQueryRequiredHint counts typed boxes when invalid', () => {
+  it('RH-02 two typed boxes give multiple', () => {
+    expect(rhHint(rhExpr([rhTyped(), rhTyped()]), false)).toBe('multiple')
+  })
+  it('RH-02 three typed boxes give multiple', () => {
+    expect(rhHint(rhExpr([rhTyped(), rhTyped(), rhTyped()]), false)).toBe('multiple')
+  })
+  it('RH-02 exactly one typed box gives single', () => {
+    expect(rhHint(rhExpr([rhTyped()]), false)).toBe('single')
+  })
+  it('RH-02 a typed box with sourceType absent is counted (two give multiple)', () => {
+    const noSource = (): any => rhTyped({ valueOptions: { value: null } })
+    expect(rhHint(rhExpr([noSource(), noSource()]), false)).toBe('multiple')
+  })
+})
+
+describe('RH-03 what is not a typed box', () => {
+  const listBySource = (): any => rhTyped({ valueOptions: { sourceType: 'MULTIPLE', value: null } })
+  const listByDs = (): any => rhTyped({ valueOptions: { sourceType: 'USER_INPUT', value: null }, dataSource: { source: 'ds' } })
+  const fixed = (): any => rhTyped({ displayType: 'USE_FIXED_VALUE' })
+  const aSet = (): any => ({ type: 'SET', logicalOperator: 'AND', parts: [rhTyped(), rhTyped()] })
+
+  it('RH-03 a list clause by sourceType is not counted (typed + list = single)', () => {
+    expect(rhHint(rhExpr([rhTyped(), listBySource()]), false)).toBe('single')
+  })
+  it('RH-03 a list clause by dataSource.source is not counted (typed + list = single)', () => {
+    expect(rhHint(rhExpr([rhTyped(), listByDs()]), false)).toBe('single')
+  })
+  it('RH-03 a fixed-value clause is not counted (typed + fixed = single)', () => {
+    expect(rhHint(rhExpr([rhTyped(), fixed()]), false)).toBe('single')
+  })
+  it('RH-03 a set is not counted as a box (typed + set = single)', () => {
+    expect(rhHint(rhExpr([rhTyped(), aSet()]), false)).toBe('single')
+  })
+  it('RH-03 null and non-object parts are not counted (typed + null + string = single)', () => {
+    expect(rhHint(rhExpr([rhTyped(), null, 'x', 7]), false)).toBe('single')
+  })
+  it('RH-03 two typed boxes among excluded parts still give multiple', () => {
+    expect(rhHint(rhExpr([listBySource(), rhTyped(), fixed(), null, rhTyped(), aSet(), listByDs()]), false)).toBe('multiple')
+  })
+  it('RH-03 a clause with no displayType IS counted (two give multiple)', () => {
+    const noDisplay = (): any => { const p = rhTyped(); delete p.displayType; return p }
+    expect(rhHint(rhExpr([noDisplay(), noDisplay()]), false)).toBe('multiple')
+  })
+})
+
+describe('RH-04 getQueryRequiredHint falls back to single and never throws', () => {
+  it('RH-04 invalid with no typed box counted gives single', () => {
+    expect(rhHint(rhExpr([]), false)).toBe('single')
+    expect(rhHint(rhExpr([rhTyped({ displayType: 'USE_FIXED_VALUE' })]), false)).toBe('single')
+    expect(rhHint(rhExpr([{ type: 'SET', parts: [] }]), false)).toBe('single')
+  })
+  it('RH-04 null, undefined and wrong-typed input give single and do not throw', () => {
+    for (const e of [null, undefined, {}, 'x', 5, true, [], { parts: null }, { parts: 'x' }, { parts: 5 }, rhExpr([null, undefined, 3, 'a', {}])]) {
+      let out: any
+      expect(() => { out = rhHint(e, false) }).not.toThrow()
+      expect(out).toBe('single')
+    }
+  })
+  it('RH-04 a part with no valueOptions does not throw', () => {
+    expect(() => rhHint(rhExpr([{ type: 'SINGLE' }, { type: 'SINGLE', displayType: 'USE_ASK_FOR_VALUE' }]), false)).not.toThrow()
+  })
+})
+
+describe('RH-05 getQueryRequiredHint with Immutable input', () => {
+  it('RH-05 an Immutable expression with two typed boxes gives multiple', () => {
+    expect(rhHint(rhImmutable(rhExpr([rhTyped(), rhTyped()])), false)).toBe('multiple')
+  })
+  it('RH-05 an Immutable expression with one typed box gives single', () => {
+    expect(rhHint(rhImmutable(rhExpr([rhTyped()])), false)).toBe('single')
+  })
+  it('RH-05 an Immutable expression is none when valid and does not throw when odd', () => {
+    expect(rhHint(rhImmutable(rhExpr([rhTyped(), rhTyped()])), true)).toBe('none')
+    expect(() => rhHint(rhImmutable({}), false)).not.toThrow()
+    expect(rhHint(rhImmutable(rhExpr([null, 'x'])), false)).toBe('single')
+  })
+})
+
+describe('RH-06 getQueryFormLineKey with the data source ready', () => {
+  it('RH-06 single gives searchBlockedNoValue whatever loadingRefused is', () => {
+    expect(rhLine(true, 'single', false)).toBe('searchBlockedNoValue')
+    expect(rhLine(true, 'single', true)).toBe('searchBlockedNoValue')
+  })
+  it('RH-06 multiple gives qsEnterAtLeastOneValue whatever loadingRefused is', () => {
+    expect(rhLine(true, 'multiple', false)).toBe('qsEnterAtLeastOneValue')
+    expect(rhLine(true, 'multiple', true)).toBe('qsEnterAtLeastOneValue')
+  })
+  it('RH-06 none gives null whatever loadingRefused is', () => {
+    expect(rhLine(true, 'none', false)).toBeNull()
+    expect(rhLine(true, 'none', true)).toBeNull()
+  })
+})
+
+describe('RH-07 getQueryFormLineKey with the data source not ready', () => {
+  it('RH-07 loadingRefused true gives searchBlockedLoading for every hint', () => {
+    for (const h of ['none', 'single', 'multiple']) {
+      expect(rhLine(false, h, true)).toBe('searchBlockedLoading')
+    }
+  })
+  it('RH-07 loadingRefused false gives null for every hint', () => {
+    for (const h of ['none', 'single', 'multiple']) {
+      expect(rhLine(false, h, false)).toBeNull()
+    }
+  })
+})

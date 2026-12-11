@@ -22,9 +22,8 @@ import { SqlExpressionRuntime, getShownClauseNumberByExpression } from 'jimu-ui/
 import { type QueryItemType, type SpatialFilterObj, SpatialRelation, type UnitType } from '../config'
 import { DEFAULT_QUERY_ITEM } from '../default-query-item'
 import { sanitizeSqlExpression, isQueryInputValid } from './query-utils'
-import { getQueryFormBlockReason, QUERY_FORM_REASON_I18N } from './block-reason-utils'
+import { getQueryFormBlockReason, getQueryRequiredHint, getQueryFormLineKey } from './block-reason-utils'
 import { blockedButtonStyle } from './blocked-button-style'
-import { requiredMarkDeclarations } from './required-marker-style'
 import { isSqlClause, getClauseValue } from './sql-clause-utils'
 import defaultMessage from './translations/default'
 import { QueryTaskSpatialForm } from './query-task-spatial-form'
@@ -168,7 +167,14 @@ export function QueryTaskForm (props: QueryTaskItemProps) {
   // r028.143 (DCE item 1): Search/Reset are aria-disabled (focusable, self-explaining), not
   // natively disabled. Reset ref exists so the effect below can stamp the attribute on it too.
   const resetButtonRef = React.useRef<HTMLButtonElement>(null)
-  const [searchRefusal, setSearchRefusal] = React.useState<{ show: boolean, message: string, timestamp: number }>({ show: false, message: '', timestamp: 0 })
+  // r028.175 (QUERY_REQUIRED_MARKER_BRIEF W9): the user pressed Search or Enter while the data
+  // source was not ready. The loading sentence then shows in the blocked line until it is ready.
+  // Replaces the r028.143 refusal popover state on this tab.
+  const [loadingRefused, setLoadingRefused] = React.useState(false)
+  // r028.175 (W14): blocked presses since the line last went away. Above 0 the line is an alert
+  // (bold, outlined, one shake per press; no icon as of r028.176), so a press that cannot run is answered on screen
+  // and not only announced. Counts Search clicks and Enter alike.
+  const [blockedPressCount, setBlockedPressCount] = React.useState(0)
   const formContentRef = React.useRef<HTMLDivElement>(null)
   const sqlExprRuntimeContainerRef = React.useRef<HTMLDivElement>(null) // Container for SqlExpressionRuntime DOM manipulation
   const isAutoHeight = useAutoHeight()
@@ -719,21 +725,62 @@ export function QueryTaskForm (props: QueryTaskItemProps) {
   // showSearchRefusal in its deps - the deps array evaluates at render time, so declaring this
   // below it was a temporal-dead-zone crash on mount.
   const applyBlocked = !datasourceReady || !isInputValid
+
+  // r028.175 (QUERY_REQUIRED_MARKER_BRIEF): the line that says why Search will not run.
+  // 'single' / 'multiple' pick the sentence; the line key is null when nothing is to be said.
+  const requiredHint = React.useMemo(
+    () => getQueryRequiredHint(attributeFilterSqlExprObj, isInputValid),
+    [attributeFilterSqlExprObj, isInputValid]
+  )
+  const blockedLineKey = getQueryFormLineKey(datasourceReady, requiredHint, loadingRefused)
+  const blockedLineId = `query-blocked-line-${widgetId}`
+
+  React.useEffect(() => {
+    if (datasourceReady) setLoadingRefused(false)
+  }, [datasourceReady])
+
+  // W14: notice until a blocked press, alert after. The loading sentence only ever shows after a
+  // press, so it is always an alert.
+  const blockedLineState: 'notice' | 'alert' = blockedPressCount > 0 ? 'alert' : 'notice'
+
+  // When the line goes away (a box has a value, or the layer became ready with a valid form)
+  // the press count starts over, so the line comes back as a quiet notice.
+  React.useEffect(() => {
+    if (blockedLineKey === null) setBlockedPressCount(0)
+  }, [blockedLineKey])
+
+  React.useEffect(() => {
+    debugLogger.log('FORM', {
+      event: 'blocked-line',
+      configId,
+      line: blockedLineKey,
+      state: blockedLineKey ? blockedLineState : null
+    })
+  }, [blockedLineKey, blockedLineState, configId])
   const showSearchRefusal = React.useCallback(() => {
     const reason = getQueryFormBlockReason(datasourceReady, isInputValid)
     if (!reason) return
-    const message = getI18nMessage(QUERY_FORM_REASON_I18N[reason])
-    setSearchRefusal({ show: true, message, timestamp: Date.now() })
+    // r028.175: no popover. The line above the boxes is the visible explanation (it is already
+    // there for empty input; for loading it appears now). The press is still announced to
+    // assistive technology, with the same sentence the line shows. Focus is not moved.
+    const loading = reason === 'datasource-loading'
+    if (loading) setLoadingRefused(true)
+    // W14: every blocked press turns the line into an alert and shakes it once.
+    const press = blockedPressCount + 1
+    setBlockedPressCount(press)
+    const key = getQueryFormLineKey(datasourceReady, requiredHint, true) ?? 'searchBlockedNoValue'
+    const message = getI18nMessage(key)
     onAnnounce?.(message)
-    debugLogger.log('FORM', { event: 'search-refused', source: 'query-task-form', widgetId, configId, reason })
-  }, [datasourceReady, isInputValid, getI18nMessage, onAnnounce, widgetId, configId])
+    const logged: any = { event: 'search-refused', source: 'query-task-form', widgetId, configId, reason, press }
+    if (!loading) logged.hint = requiredHint
+    debugLogger.log('FORM', logged)
+  }, [datasourceReady, isInputValid, requiredHint, blockedPressCount, getI18nMessage, onAnnounce, widgetId, configId])
 
   const handleSearchClick = React.useCallback(() => {
     if (applyBlocked) {
       showSearchRefusal()
       return
     }
-    setSearchRefusal(prev => (prev.show ? { ...prev, show: false } : prev))
     applyQuery()
   }, [applyBlocked, showSearchRefusal, applyQuery])
 
@@ -1371,6 +1418,59 @@ export function QueryTaskForm (props: QueryTaskItemProps) {
     }
   }, [attributeFilterSqlExprObj, originDS, configId, initialInputValue])
 
+  // r028.175: the blocked line. 13px matches the clause labels and the results-mode note on
+  // this form (measured), amber is the marker's color (#b45309, 5.02:1 on white). Sentence case.
+  // W14: after a blocked press it is an alert in the same place: bold text and an outlined box
+  // carry it without color, and it shakes once per press. r028.176 (W15): no icon; Adam ruled
+  // the box and the shake are enough. The shake is inside a
+  // prefers-reduced-motion: no-preference query, so it does not run for users who ask for less
+  // motion. The element is keyed by the press count so each press restarts the shake.
+  const isBlockedAlert = blockedLineState === 'alert'
+  const blockedLine = blockedLineKey
+    ? (
+      <div
+        key={`query-blocked-line-${blockedPressCount}`}
+        id={blockedLineId}
+        data-testid='query-blocked-line'
+        data-state={blockedLineState}
+        data-press={isBlockedAlert ? String(blockedPressCount) : undefined}
+        className='text-break'
+        css={isBlockedAlert
+          ? css`
+            font-size: 13px;
+            line-height: 1.4;
+            color: #b45309;
+            margin: 2px 0 6px 0;
+            padding: 6px 8px;
+            border: 2px solid #b45309;
+            border-radius: 2px;
+            background: #fffbeb;
+            @keyframes qsBlockedLineShake {
+              0%, 100% { transform: translateX(0); }
+              20% { transform: translateX(-5px); }
+              40% { transform: translateX(5px); }
+              60% { transform: translateX(-3px); }
+              80% { transform: translateX(3px); }
+            }
+            @media (prefers-reduced-motion: no-preference) {
+              animation: qsBlockedLineShake 0.4s ease-in-out 1;
+            }
+          `
+          : css`
+            font-size: 13px;
+            line-height: 1.4;
+            color: #b45309;
+            margin: 2px 0 6px 0;
+          `}
+      >
+        <span
+          data-testid='query-blocked-line-text'
+          css={css`font-weight: ${isBlockedAlert ? 700 : 500};`}
+        >{getI18nMessage(blockedLineKey)}</span>
+      </div>
+      )
+    : null
+
   return (
     <QueryTaskContext.Provider value={{ resetSymbol }}>
       <div className='query-form' css={getFormStyle(isAutoHeight)}>
@@ -1381,6 +1481,7 @@ export function QueryTaskForm (props: QueryTaskItemProps) {
               className='px-4' 
               css={css`padding-top: 2px;`}
               aria-label={attributeFilterLabel}
+              aria-describedby={blockedLineKey ? blockedLineId : undefined}
             >
               <div className={classNames('form-title d-flex align-items-center', { 'd-none': !attributeFilterLabel && !attributeFilterDesc })} css={css`
                 margin-top: 0;
@@ -1393,26 +1494,18 @@ export function QueryTaskForm (props: QueryTaskItemProps) {
                   </Tooltip>
                 )}
               </div>
+              {/* r028.175 (QUERY_REQUIRED_MARKER_BRIEF W1, W5 to W7): one line of real text above
+                  the boxes says why Search will not run. It replaces the CSS-drawn "Required"
+                  tag on the first box (which read as "the first box is mandatory" and was not
+                  reliably exposed to assistive technology) and the refusal popover (which did
+                  not draw in every layout and took focus). The group above points at it. */}
+              {blockedLineKey && blockedLine}
               {originDS && (
                 <div
                   ref={sqlExprRuntimeContainerRef}
                   css={css`
                     margin: -10px 0px;
                     position: relative;
-                    /* r028.150: REQUIRED marker inline after the clause label (Adam: same line,
-                       not a line of its own - r028.149 put it on the form-title row, which some
-                       items do not configure, leaving the marker floating). Scoped CSS decoration
-                       inside OUR container ref, the same compose-around boundary the typeahead
-                       uses; the Esri component itself is untouched. First clause only - the
-                       validity rule is 'at least one clause has a value', so marking every clause
-                       of a multi-clause item would overstate the requirement. Clears the moment
-                       isInputValid flips (first typed character via the instant-typing path). */
-                    ${!isInputValid
-                      ? `.sql-expression-single:first-of-type .sql-expression-label::after {
-                          content: '${getI18nMessage('qsRequiredMarker').replace(/['"\\]/g, '')}';
-                          ${requiredMarkDeclarations}
-                        }`
-                      : ''}
                   `}
                 >
                   <SqlExpressionRuntime
@@ -1473,37 +1566,6 @@ export function QueryTaskForm (props: QueryTaskItemProps) {
           </Button>
           <Button ref={resetButtonRef} className='ml-2' css={blockedButtonStyle} onClick={() => { if (resetBlocked) return; resetQuery() }}>{getI18nMessage('reset')}</Button>
         </div>
-        {/* r028.143: refusal popover anchor + popover (house feedback pattern; per-widget id per
-            CRR M3 - the legacy bare query-feedback-anchor is not reused) */}
-        <div id={`search-refusal-anchor-${widgetId}`} css={css`height: 0; width: 100%;`} />
-        {searchRefusal.show && (
-          <calcite-popover
-            key={`search-refusal-${searchRefusal.timestamp}`}
-            referenceElement={`search-refusal-anchor-${widgetId}`}
-            placement="top"
-            flipDisabled={true}
-            overlayPositioning="fixed"
-            triggerDisabled={true}
-            autoClose
-            closable
-            label={searchRefusal.message}
-            open={searchRefusal.show}
-            oncalcitePopoverClose={() => { setSearchRefusal(prev => ({ ...prev, show: false })) }}
-            style={{
-              '--calcite-popover-max-size-x': '320px',
-              maxWidth: '320px',
-              width: '100%',
-              '--calcite-color-foreground-1': '#fffbeb'
-            } as React.CSSProperties}
-          >
-            <div style={{ padding: '12px', maxWidth: '320px' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', lineHeight: '1.5', color: '#92400e' }}>
-                <calcite-icon icon="information" scale="s" style={{ color: '#b45309' }} />
-                {searchRefusal.message}
-              </div>
-            </div>
-          </calcite-popover>
-        )}
       </div>
     </QueryTaskContext.Provider>
   )

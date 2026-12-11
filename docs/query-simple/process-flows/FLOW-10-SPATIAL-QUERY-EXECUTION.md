@@ -94,7 +94,9 @@ regression). Draw mode no longer reacts to `accumulatedRecords`.
       |     Target layers headers while unmet; they are rendered in
       |     SpatialTabContent.tsx:1077 and :1167 with requiredMarkStyle from
       |     required-marker-style.ts:22 (block-reason-utils.ts holds only the
-      |     reason ordering, no marker code).
+      |     reason ordering, no marker code). r028.175: the tag is sentence
+      |     case ("Required"); the uppercase rule was removed from the shared
+      |     style. The Query tab no longer uses the tag.
       |
       +-- Inner safety guard: !inputGeometry || !relIsValid
       |          || !onExecuteSpatialQuery -> silent exit (r028.108, kept)
@@ -500,7 +502,7 @@ existing template resolution pipeline (`queries.find(q => q.configId === configI
 
 ---
 
-*Last updated: drift corrections 2026-09-12 (review), no code change. Prior: r028.143 (2026-08-14) — Execute flow now starts with the aria-disabled refusal guard (isExecuting silent, !canExecute names the first unmet requirement); r028.151 removed the combobox's native disabled gating. Prior: r028.119 (2026-06-02) -- Input Geometry Preparation is now EVENT-DRIVEN: allInputGeometries is rebuilt only on real input events (draw end/edit/clear, toggle, mode change, smart-default, and an operations-mode prop-sync), via assembleForDraw/assembleForOperations/assembleInputGeometries — not a useEffect watching state. Fixes the r028.118 buffer-redraw-after-clear regression. NOTE: the r028.119 refactor added ~35 lines above the Apply/executeSpatialQuery sections, so SpatialTabContent.tsx refs below the assembly (Execute onClick, handleExecuteSpatialQuery) have shifted from the values in the r028.118 audit — re-verify if consulting those exact lines. Prior r028.118: "Also include current results" checkbox folds result geometries into the draw input.*
+*Last updated: r028.175 (2026-12-10): the Required tag on this tab is sentence case. Prior: drift corrections 2026-09-12 (review), no code change. Prior: r028.143 (2026-08-14) — Execute flow now starts with the aria-disabled refusal guard (isExecuting silent, !canExecute names the first unmet requirement); r028.151 removed the combobox's native disabled gating. Prior: r028.119 (2026-06-02) -- Input Geometry Preparation is now EVENT-DRIVEN: allInputGeometries is rebuilt only on real input events (draw end/edit/clear, toggle, mode change, smart-default, and an operations-mode prop-sync), via assembleForDraw/assembleForOperations/assembleInputGeometries — not a useEffect watching state. Fixes the r028.118 buffer-redraw-after-clear regression. NOTE: the r028.119 refactor added ~35 lines above the Apply/executeSpatialQuery sections, so SpatialTabContent.tsx refs below the assembly (Execute onClick, handleExecuteSpatialQuery) have shifted from the values in the r028.118 audit — re-verify if consulting those exact lines. Prior r028.118: "Also include current results" checkbox folds result geometries into the draw input.*
 
 ## Corrections applied 2026-09-12 (flow drift verification)
 

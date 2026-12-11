@@ -182,6 +182,7 @@ Listed here so the picture is complete.
 | Results mode (New / Add / Remove) | Top of the Query tab | New replaces results (default), Add accumulates, Remove subtracts. |
 | Export (CSV / GeoJSON / JSON) | Results toolbar three-dot menu | Download current results (enabled whenever there are records). CSV/JSON are attributes only; GeoJSON includes geometry. |
 | Duplicate query | Query list, in settings | Clones a query with all its settings. |
+| Search blocked on an empty form | Query tab | Not a setting; it follows from the filter you build. A filter with only typed boxes (text, number, date) needs at least one value: Search is blocked and a line above the boxes says "Enter a value to search" or "Enter at least one value to search". Any one box is enough, whatever the field type or AND/OR. A filter that includes a pick list is never blocked: an untouched pick list means "all", so an empty search returns every record the layer allows. The builder's Show "- All -" option checkbox only shows or hides that entry; it does not make a selection required. To avoid a search that returns everything, use typed boxes only. |
 
 ---
 

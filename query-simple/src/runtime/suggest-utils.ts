@@ -80,6 +80,19 @@ const NARROWABLE_OPERATORS = new Set([
 ])
 
 /**
+ * r028.177 (BUG-SUGGEST-WHITESPACE-001): whether typed text should start a suggestion lookup.
+ * A box that is empty or holds only whitespace never does, whatever the minimum is, which is
+ * the same answer the Search rule gives for that box. Once there is a real character, the
+ * length is counted as typed (spaces included) against the minimum. The caller still looks
+ * up the text exactly as typed; nothing is trimmed here. Never throws.
+ */
+export function shouldSuggestForInput (typedValue: unknown, minChars: number): boolean {
+  if (typeof typedValue !== 'string') return false
+  if (typedValue.trim() === '') return false
+  return typedValue.length >= minChars
+}
+
+/**
  * Attempt to filter cached suggestions client-side instead of hitting the server.
  *
  * Returns SuggestItem[] on cache hit, or null if a server re-query is needed.

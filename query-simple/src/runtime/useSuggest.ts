@@ -14,7 +14,7 @@
 import { React } from 'jimu-core'
 import type { FeatureLayerDataSource } from 'jimu-core'
 import { createQuerySimpleDebugLogger } from 'widgets/shared-code/mapsimple-common'
-import { fetchSuggestions, filterCachedSuggestions, injectValueIntoInput, type SuggestCache, type SuggestItem } from './suggest-utils'
+import { fetchSuggestions, filterCachedSuggestions, injectValueIntoInput, shouldSuggestForInput, type SuggestCache, type SuggestItem } from './suggest-utils'
 
 const debugLogger = createQuerySimpleDebugLogger()
 
@@ -264,7 +264,13 @@ export function useSuggest (options: UseSuggestOptions): UseSuggestReturn {
 
       const typedValue = target.value
 
-      if (typedValue.length < config.minChars) {
+      // r028.177 (BUG-SUGGEST-WHITESPACE-001): one rule for "is this worth a lookup". Spaces
+      // alone never are, so the list agrees with the Search button. The text is still looked
+      // up exactly as typed.
+      if (!shouldSuggestForInput(typedValue, config.minChars)) {
+        if (typedValue.length > 0 && typedValue.trim() === '') {
+          debugLogger.log('SUGGEST', { event: 'input-ignored-whitespace', configId, length: typedValue.length })
+        }
         dispatch({ type: 'SET_QUERY', query: '' })
         return
       }

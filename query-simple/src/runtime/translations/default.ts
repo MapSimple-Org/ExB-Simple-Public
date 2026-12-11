@@ -12,6 +12,8 @@ export default {
   // field." in en, localized everywhere), which shadowed our terse marker exactly like the
   // 'apply' collision in r028.146. Widget-unique names only.
   qsRequiredMarker: 'Required',
+  // r028.175: the Query tab line when a filter has several typed boxes and all are empty
+  qsEnterAtLeastOneValue: 'Enter at least one value to search',
   searchLayer: 'Search layer',
   // r028.146: key renamed from 'apply' - jimu-core ships an 'apply' key in every locale and
   // the IntlProvider resolves by id BEFORE widget defaults, so our value was shadowed and the
